@@ -1,7 +1,5 @@
-using HarmonyLib;
 using MelonLoader;
 using ModSettings;
-using UnityEngine;
 
 [assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "Compatibility Helper", "0.1.0", "Schedule-1-mods")]
 [assembly: MelonGame("TVGS", "Schedule I")]
@@ -16,12 +14,27 @@ public sealed class CompatibilityHelperMod : MelonMod
     private bool capApplied;
     private int previousCap;
     private int appliedCap;
+    private Func<int>? getFrameRate;
+    private Action<int>? setFrameRate;
 
     public override void OnInitializeMelon()
     {
         var preferences = MelonPreferences.CreateCategory("CompatibilityHelper");
         capEnabled = preferences.CreateEntry("EnableFrameRateCap", false);
         frameRate = preferences.CreateEntry("FrameRateCap", 60);
+
+        try
+        {
+            var application = Type.GetType("UnityEngine.Application, UnityEngine.CoreModule", throwOnError: true)!;
+            var targetFrameRate = application.GetProperty("targetFrameRate")
+                ?? throw new MissingMemberException(application.FullName, "targetFrameRate");
+            getFrameRate = (Func<int>)targetFrameRate.GetMethod!.CreateDelegate(typeof(Func<int>));
+            setFrameRate = (Action<int>)targetFrameRate.SetMethod!.CreateDelegate(typeof(Action<int>));
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"FPS cap unavailable: could not access Unity's target frame rate: {ex.Message}");
+        }
 
         Settings.toggle(ModName, "Enable FPS cap", capEnabled);
         Settings.slider(ModName, "FPS cap", frameRate, 30, 240);
@@ -30,6 +43,9 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnUpdate()
     {
+        if (getFrameRate == null || setFrameRate == null)
+            return;
+
         if (!capEnabled.Value)
         {
             RestoreCap();
@@ -40,10 +56,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (capApplied && target == appliedCap)
             return;
 
-        if (!capApplied || Application.targetFrameRate != appliedCap)
-            previousCap = Application.targetFrameRate;
+        if (!capApplied || getFrameRate() != appliedCap)
+            previousCap = getFrameRate();
 
-        Application.targetFrameRate = target;
+        setFrameRate(target);
         appliedCap = target;
         capApplied = true;
     }
@@ -55,17 +71,17 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (!capApplied)
             return;
 
-        if (Application.targetFrameRate == appliedCap)
-            Application.targetFrameRate = previousCap;
+        if (getFrameRate != null && setFrameRate != null && getFrameRate() == appliedCap)
+            setFrameRate(previousCap);
         capApplied = false;
     }
 
     private void LogOverlappingPatches()
     {
         int count = 0;
-        foreach (var method in Harmony.GetAllPatchedMethods().ToArray())
+        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
         {
-            var owners = Harmony.GetPatchInfo(method)?.Owners.Distinct().OrderBy(owner => owner).ToArray();
+            var owners = HarmonyLib.Harmony.GetPatchInfo(method)?.Owners.Distinct().OrderBy(owner => owner).ToArray();
             if (owners == null || owners.Length < 2)
                 continue;
 
