@@ -263,6 +263,89 @@ var singleArgumentScroller = new ControllerPhoneScroller(
 singleArgumentScroller.Tick(true, 0.1f);
 Check(FakeIl2CppSingleArgumentSearch.ReceivedType == typeof(UnityEngine.UI.ScrollRect),
     "IL2CPP searches without an include-inactive parameter must be supported.");
+
+var dynamicRect = new UnityEngine.UI.ScrollRect();
+dynamicRect.gameObject.transform.Component = dynamicRect;
+UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = dynamicRect.gameObject;
+var inputWarnings = new List<string>();
+var inputScroller = new ControllerPhoneScroller(inputWarnings.Add);
+UnityEngine.InputSystem.Gamepad.current = null;
+inputScroller.Tick(true, 0.1f);
+Check(dynamicRect.Writes == 0, "A missing controller must not scroll.");
+
+var firstPad = new UnityEngine.InputSystem.Gamepad();
+UnityEngine.InputSystem.Gamepad.current = firstPad;
+firstPad.leftStick.value = new UnityEngine.InputSystem.FakeVector { y = 0.5f };
+inputScroller.Tick(true, 0.1f);
+firstPad.leftStick.value = new UnityEngine.InputSystem.FakeVector { y = -0.5f };
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.5f) < 0.0001f,
+    "Repeated reads must observe changing stick values.");
+
+var secondPad = new UnityEngine.InputSystem.Gamepad();
+secondPad.dpad.up.wasPressedThisFrame = true;
+UnityEngine.InputSystem.Gamepad.current = secondPad;
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.62f) < 0.0001f,
+    "Replacing a controller with another of the same type must read its current controls.");
+secondPad.dpad.up.wasPressedThisFrame = false;
+secondPad.dpad.down.wasPressedThisFrame = true;
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.5f) < 0.0001f,
+    "Repeated reads must observe changing button state.");
+
+var alternateButton = new UnityEngine.InputSystem.AlternateButton { Pressed = true };
+var alternateDpad = new UnityEngine.InputSystem.AlternateDpad { up = alternateButton };
+var alternateStick = new UnityEngine.InputSystem.AlternateStick
+{
+    DynamicValue = new UnityEngine.InputSystem.PropertyVector { y = 0.5f }
+};
+var alternatePad = new UnityEngine.InputSystem.AlternateGamepad
+{
+    dpad = alternateDpad,
+    leftStick = alternateStick
+};
+UnityEngine.InputSystem.Gamepad.current = alternatePad;
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.62f) < 0.0001f,
+    "Different controller, control and property-vector types must be read correctly.");
+alternateButton.Pressed = false;
+alternateStick.DynamicValue = new UnityEngine.InputSystem.FakeVector { y = -0.5f };
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.545f) < 0.0001f,
+    "Vector type and button state changes must be observed without replacing the controls.");
+alternateDpad.up = new UnityEngine.InputSystem.FakeButton { wasPressedThisFrame = true };
+alternatePad.leftStick = new UnityEngine.InputSystem.FakeStick();
+inputScroller.Tick(true, 0.1f);
+Check(Math.Abs(dynamicRect.verticalNormalizedPosition - 0.665f) < 0.0001f,
+    "Changing control types on an existing controller must use their own metadata.");
+alternatePad.dpad = null!;
+alternateStick.DynamicValue = new object();
+alternatePad.leftStick = alternateStick;
+int writesWithoutControls = dynamicRect.Writes;
+inputScroller.Tick(true, 0.1f);
+Check(dynamicRect.Writes == writesWithoutControls && inputWarnings.Count == 0,
+    "Missing optional input members must be ignored.");
+
+alternatePad.dpad = alternateDpad;
+alternateDpad.up = alternateButton;
+alternateButton.Pressed = true;
+alternateButton.ThrowOnRead = true;
+inputScroller.Tick(true, 0.1f);
+alternateButton.ThrowOnRead = false;
+inputScroller.Tick(true, 0.1f);
+Check(dynamicRect.Writes == writesWithoutControls && inputWarnings.Count == 1,
+    "Input getter failures must warn and delay retries.");
+for (int i = 0; i < 6; i++)
+    inputScroller.Tick(true, 0.1f);
+Check(dynamicRect.Writes > writesWithoutControls && inputWarnings.Count == 1,
+    "Input reads must recover after a transient getter failure.");
+UnityEngine.InputSystem.Gamepad.current = firstPad;
+int writesBeforeReturn = dynamicRect.Writes;
+inputScroller.Tick(true, 0.1f);
+Check(dynamicRect.Writes > writesBeforeReturn,
+    "Returning to a previously seen controller type must read the live device.");
+
 UnityEngine.Object.ThrowOnSearch = false;
 UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;

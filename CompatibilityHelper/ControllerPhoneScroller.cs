@@ -7,6 +7,9 @@ internal sealed class ControllerPhoneScroller
 {
     private readonly Action<string> warningLogger;
     private readonly List<object> scrollRects = new();
+    private readonly Dictionary<(Type Type, string Name, bool InstanceOnly), PropertyInfo?> inputProperties = new();
+    private readonly Dictionary<Type, MethodInfo?> stickReadMethods = new();
+    private readonly Dictionary<Type, FieldInfo?> vectorYFields = new();
     private readonly Lazy<PropertyInfo?> currentGamepad = new(() =>
         FindType("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
     private readonly Lazy<Type?> scrollRectType = new(() =>
@@ -164,27 +167,53 @@ internal sealed class ControllerPhoneScroller
         return transform != null && IsPhoneTransform(transform);
     }
 
-    private static void ReadScrollInput(
+    private void ReadScrollInput(
         object gamepad,
         out float stickY,
         out bool upPressed,
         out bool downPressed)
     {
-        object? dpad = gamepad.GetType().GetProperty("dpad")?.GetValue(gamepad);
-        upPressed = ReadPressed(dpad?.GetType().GetProperty("up")?.GetValue(dpad));
-        downPressed = ReadPressed(dpad?.GetType().GetProperty("down")?.GetValue(dpad));
-        object? stick = gamepad.GetType().GetProperty("leftStick")?.GetValue(gamepad);
-        object? vector = stick?.GetType().GetMethod("ReadValueAsObject", Type.EmptyTypes)?.Invoke(stick, null);
-        object? yValue = ReadVectorComponent(vector, "y");
+        object? dpad = ReadInputProperty(gamepad, "dpad");
+        upPressed = ReadPressed(ReadInputProperty(dpad, "up"));
+        downPressed = ReadPressed(ReadInputProperty(dpad, "down"));
+        object? stick = ReadInputProperty(gamepad, "leftStick");
+        object? vector = null;
+        if (stick != null)
+        {
+            Type type = stick.GetType();
+            if (!stickReadMethods.TryGetValue(type, out MethodInfo? method))
+                stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
+            vector = method?.Invoke(stick, null);
+        }
+        object? yValue = ReadVectorY(vector);
         stickY = yValue is float value ? value : 0;
     }
 
-    private static object? ReadVectorComponent(object? vector, string component)
-        => vector?.GetType().GetField(component, BindingFlags.Public | BindingFlags.Instance)?.GetValue(vector)
-            ?? vector?.GetType().GetProperty(component, BindingFlags.Public | BindingFlags.Instance)?.GetValue(vector);
+    private object? ReadVectorY(object? vector)
+    {
+        if (vector == null)
+            return null;
+        Type type = vector.GetType();
+        if (!vectorYFields.TryGetValue(type, out FieldInfo? field))
+            vectorYFields[type] = field = type.GetField("y", BindingFlags.Public | BindingFlags.Instance);
+        return field?.GetValue(vector) ?? ReadInputProperty(vector, "y", instanceOnly: true);
+    }
 
-    private static bool ReadPressed(object? control)
-        => control?.GetType().GetProperty("wasPressedThisFrame")?.GetValue(control) is true;
+    private object? ReadInputProperty(object? target, string name, bool instanceOnly = false)
+    {
+        if (target == null)
+            return null;
+        Type type = target.GetType();
+        var key = (type, name, instanceOnly);
+        if (!inputProperties.TryGetValue(key, out PropertyInfo? property))
+            inputProperties[key] = property = instanceOnly
+                ? type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
+                : type.GetProperty(name);
+        return property?.GetValue(target);
+    }
+
+    private bool ReadPressed(object? control)
+        => ReadInputProperty(control, "wasPressedThisFrame") is true;
 
     private object? GetComponent(object transform, Type? componentType)
     {
