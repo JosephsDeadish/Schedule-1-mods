@@ -35,11 +35,11 @@ jobs:
             -p:MelonLoaderDir="$RUNNER_TEMP/references/MelonLoader" \
             -p:ModSettingsPath="$RUNNER_TEMP/references/Mods/ModSettings.dll"
           mkdir -p "$RUNNER_TEMP/package/Mods"
-          cp CompatibilityHelper/bin/Release/net6.0/CompatibilityHelper.dll "$RUNNER_TEMP/package/Mods/"
+          cp CompatibilityHelper/bin/Release/net6.0/S1CORE.dll "$RUNNER_TEMP/package/Mods/"
       - name: Upload test build
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: CompatibilityHelper-test-build
+          name: S1CORE-test-build
           path: ${{ runner.temp }}/package/
           if-no-files-found: error
           retention-days: 30

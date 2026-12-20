@@ -1,6 +1,6 @@
 # Schedule-1-mods
 
-## Compatibility Helper
+## S1CORE
 
 A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 
@@ -19,6 +19,9 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   time between MelonLoader's scene-loaded and scene-initialized callbacks.
   This is not a measurement of process startup, asset loading, or total scene
   load time.
+- A manual report of registered MelonLoader mods and plugins, their versions,
+  authors, and loader-created Harmony IDs. The report can help identify
+  installed frameworks, but does not check whether they are compatible.
 - Settings in the game's Mods settings tab via ModSettings, also saved in
   `UserData/MelonPreferences.cfg` under `[CompatibilityHelper]`.
 
@@ -28,18 +31,26 @@ but a shared method is not necessarily a conflict. Frame monitoring measures
 frame intervals, not their cause; it does not profile mods or prevent spikes.
 This is a diagnostic aid, not an automatic conflict resolver. It cannot repair
 outdated mods, detect every incompatibility (including non-Harmony patches), or
-guarantee improved performance or stable FPS. Harmony owner IDs may not match
-mod names. Use the log alongside mod documentation, update mods, and isolate
-suspected conflicts one at a time.
+guarantee improved performance or stable FPS. Where a Harmony ID matches a
+loader-created Harmony instance, the scan includes the associated mod name and
+version. Other Harmony IDs may not map to a registered mod. Use the log
+alongside mod documentation, update mods, and isolate suspected conflicts one
+at a time.
 
 ### Install and use
 
 Install MelonLoader 0.7.3 and
 [ModSettings](https://thunderstore.io/c/schedule-i/p/holyfurries/ModSettings/)
-0.3.1 or later for IL2CPP. Install the built `CompatibilityHelper.dll` into
+0.3.1 or later for IL2CPP. Install the built `S1CORE.dll` into
 the game's `Mods` folder alongside `ModSettings.dll`, then restart the game.
+When upgrading from Compatibility Helper, remove the old
+`CompatibilityHelper.dll` first; do not install both. Existing preferences are
+retained in the `[CompatibilityHelper]` category.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
-Helper. Select **Scan** to log shared Harmony targets. To collect frame
+Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
+targets, or **Report** beside **Log loaded mods and plugins** to list loaded
+mods. Mods that failed to load are not included; check the loader log for them.
+To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report**. Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
@@ -51,8 +62,8 @@ preferences file directly.
 Each push, pull request update, or manual run builds a test DLL. Open this
 repository's **Actions** tab, choose **Test build**, and select the successful
 run for the commit you want to test. Download the
-**CompatibilityHelper-test-build** artifact at the bottom of the run page.
-Extract it and copy `Mods/CompatibilityHelper.dll` to the game's `Mods` folder.
+**S1CORE-test-build** artifact at the bottom of the run page.
+Extract it and copy `Mods/S1CORE.dll` to the game's `Mods` folder.
 Install MelonLoader and ModSettings separately as described above; they are not
 included in the artifact. GitHub artifacts expire after 30 days; rerun the
 workflow to create a fresh one. Test builds are not automatically approved
@@ -72,7 +83,7 @@ dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
   -p:ModSettingsPath="/path/to/ModSettings.dll"
 ```
 
-The output is `CompatibilityHelper/bin/Release/net6.0/CompatibilityHelper.dll`.
+The output is `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.
 At runtime the helper resolves Unity's generated `Application` and `Time` APIs
 from the game installation. If they cannot be found, FPS control or frame
@@ -95,10 +106,11 @@ To move toward broader, safe compatibility, the next work should be:
    MelonLoader version, involved mod versions, relevant log excerpts, and exact
    steps for each failure. Test suspected conflicts with mods isolated and
    together; a shared Harmony target alone does not establish a conflict.
-3. **Improve diagnosis:** Map Harmony owner IDs to loaded mod names when the
-   loader exposes a reliable mapping; report patch ordering and metadata, and
-   distinguish evidence from likely conflicts. Add tests for report formatting
-   and settings boundaries.
+3. **Improve diagnosis:** Extend the loader Harmony-ID mapping to other
+   verifiable owner relationships, report patch ordering and metadata, and
+   distinguish evidence from likely conflicts. Detect dependency/version
+   mismatches without assuming that unregistered assemblies are missing.
+   Add tests for report formatting and settings boundaries.
 4. **Add targeted recovery only:** For each confirmed case, implement a small,
    opt-in, version-checked adapter with a disable/rollback path and regression
    test. Never apply broad patches to unknown mods or silently alter saves.
@@ -118,6 +130,13 @@ To move toward broader, safe compatibility, the next work should be:
    scope, test each backend and game/loader version independently, and add
    validated package metadata for in-game mod managers after compatibility
    requirements are known.
+9. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
+   Personnel, SideHustle and MeshVault through verified version-aware adapters;
+   do not replace or duplicate their functionality.
+10. **Develop targeted modules:** Investigate Chassis and other vehicle mods,
+    Based properties, Fortify systems, MapExpansions, NPC navigation and
+    rendering with reproducible cases and game-side profiling. Preserve
+    networking, essential simulation, NavMeshes, colliders and save data.
 
 Until those steps are completed, diagnostics and the optional FPS cap can help
 investigate problems but cannot promise faster startup, fix arbitrary broken

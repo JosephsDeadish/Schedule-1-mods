@@ -1,14 +1,14 @@
 using MelonLoader;
 using ModSettings;
 
-[assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "Compatibility Helper", "0.1.0", "Schedule-1-mods")]
+[assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "S1CORE", "0.2.0", "Schedule-1-mods")]
 [assembly: MelonGame("TVGS", "Schedule I")]
 
 namespace CompatibilityHelper;
 
 public sealed class CompatibilityHelperMod : MelonMod
 {
-    private const string ModName = "Compatibility Helper";
+    private const string ModName = "S1CORE";
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
@@ -61,6 +61,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         Settings.toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
+        Settings.button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
     }
 
@@ -171,6 +172,12 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void LogOverlappingPatches()
     {
+        var ownersToMelons = MelonBase.RegisteredMelons
+            .Where(melon => melon.HarmonyInstance != null)
+            .GroupBy(melon => melon.HarmonyInstance.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key,
+                group => string.Join(", ", group.Select(melon => $"{melon.Info.Name} {melon.Info.Version}")),
+                StringComparer.Ordinal);
         int count = 0;
         foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
         {
@@ -179,22 +186,36 @@ public sealed class CompatibilityHelperMod : MelonMod
                 continue;
 
             LoggerInstance.Msg($"Shared patch target: {method.DeclaringType?.FullName}.{method}");
-            LogPatchOwners("prefix", patches.Prefixes);
-            LogPatchOwners("postfix", patches.Postfixes);
-            LogPatchOwners("transpiler", patches.Transpilers);
-            LogPatchOwners("finalizer", patches.Finalizers);
+            LogPatchOwners("prefix", patches.Prefixes, ownersToMelons);
+            LogPatchOwners("postfix", patches.Postfixes, ownersToMelons);
+            LogPatchOwners("transpiler", patches.Transpilers, ownersToMelons);
+            LogPatchOwners("finalizer", patches.Finalizers, ownersToMelons);
             count++;
         }
 
         LoggerInstance.Msg($"Harmony scan complete: {count} shared targets. Shared targets are not necessarily conflicts.");
     }
 
-    private void LogPatchOwners(string category, IEnumerable<HarmonyLib.Patch> patches)
+    private void LogPatchOwners(string category, IEnumerable<HarmonyLib.Patch> patches, IReadOnlyDictionary<string, string> ownersToMelons)
     {
         foreach (var group in patches.GroupBy(patch => patch.owner).OrderBy(group => group.Key))
         {
             var names = group.Select(patch => patch.PatchMethod.DeclaringType?.FullName + "." + patch.PatchMethod.Name);
-            LoggerInstance.Msg($"  {category} | {group.Key}: {string.Join(", ", names)}");
+            string owner = ownersToMelons.TryGetValue(group.Key, out string? melonNames)
+                ? $"{group.Key} (loader Harmony ID: {melonNames})"
+                : group.Key;
+            LoggerInstance.Msg($"  {category} | {owner}: {string.Join(", ", names)}");
+        }
+    }
+
+    private void LogLoadedMelons()
+    {
+        var melons = MelonBase.RegisteredMelons.OrderBy(melon => melon.Info.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        LoggerInstance.Msg($"Loaded MelonLoader mods and plugins: {melons.Length}. This list excludes mods that failed to load.");
+        foreach (var melon in melons)
+        {
+            string harmonyId = melon.HarmonyInstance?.Id ?? "(not available)";
+            LoggerInstance.Msg($"  {melon.MelonTypeName}: {melon.Info.Name} {melon.Info.Version} by {melon.Info.Author} | Loader Harmony ID: {harmonyId}");
         }
     }
 
