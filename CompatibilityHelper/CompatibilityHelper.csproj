@@ -10,13 +10,10 @@
   <ItemGroup>
     <Reference Include="$(MelonLoaderDir)/net6/MelonLoader.dll" Private="false" />
     <Reference Include="$(MelonLoaderDir)/net6/0Harmony.dll" Private="false" />
-    <Reference Include="$(ModSettingsPath)" Private="false" />
   </ItemGroup>
 
   <Target Name="CheckModReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(MelonLoaderDir)/net6/MelonLoader.dll') Or !Exists('$(MelonLoaderDir)/net6/0Harmony.dll')"
            Text="Set MelonLoaderDir to a MelonLoader directory containing the net6 assemblies." />
-    <Error Condition="!Exists('$(ModSettingsPath)')"
-           Text="Set ModSettingsPath to the installed ModSettings.dll." />
   </Target>
 </Project>

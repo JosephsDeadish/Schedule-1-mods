@@ -96,6 +96,21 @@ Check(ControllerScrollMath.Advance(0.5f, 1, false, false, float.NaN) == 0.5f,
     "Invalid frame intervals must not cause phone scrolling.");
 Console.WriteLine("Controller phone scroll checks passed.");
 
+SettingsMenuIntegration.Invoke(typeof(FakeSettingsApi), "slider", "S1CORE", "FPS cap", new object(), 30, 240);
+Check(FakeSettingsApi.LastCall == "slider:S1CORE:FPS cap:30:240:False",
+    "Optional UI integration must bind methods with optional trailing parameters.");
+bool missingOptionalMethodReported = false;
+try
+{
+    SettingsMenuIntegration.Invoke(typeof(FakeSettingsApi), "missing", "S1CORE");
+}
+catch (MissingMethodException)
+{
+    missingOptionalMethodReported = true;
+}
+Check(missingOptionalMethodReported, "Unavailable settings integration methods must be explicit.");
+Console.WriteLine("Optional settings UI binding checks passed.");
+
 sealed class FakeControllerActionReference(FakeControllerAction action)
 {
     public FakeControllerAction action { get; } = action;
@@ -105,4 +120,12 @@ sealed class FakeControllerAction(bool pressed, string binding)
 {
     public bool WasPressedThisFrame() => pressed;
     public string GetBindingDisplayString(string controlScheme) => $"{controlScheme}:{binding}";
+}
+
+static class FakeSettingsApi
+{
+    public static string? LastCall { get; private set; }
+
+    public static void slider(string mod, string label, object preference, int minimum, int maximum, bool wholeNumbers = false)
+        => LastCall = $"slider:{mod}:{label}:{minimum}:{maximum}:{wholeNumbers}";
 }

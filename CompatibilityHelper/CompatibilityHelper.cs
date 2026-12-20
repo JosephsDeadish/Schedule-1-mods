@@ -1,5 +1,4 @@
 using MelonLoader;
-using ModSettings;
 using System.Runtime.CompilerServices;
 
 [assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "S1CORE", "0.2.0", "Schedule-1-mods")]
@@ -98,22 +97,22 @@ public sealed class CompatibilityHelperMod : MelonMod
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RegisterSettingsMenu()
     {
-        Settings.toggle(ModName, "Enable FPS cap", capEnabled);
-        Settings.slider(ModName, "FPS cap", frameRate, 30, 240);
-        Settings.toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
-        Settings.slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
-        Settings.toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
-        Settings.toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
-        Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
-        Settings.button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
-        Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
-        Settings.button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
-        Settings.button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
+        SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
+        SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
+        SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
+        SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
+        SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
+        SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
+        SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
+        SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
+        SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
+        SettingsMenuIntegration.Button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
+        SettingsMenuIntegration.Button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
     }
 
     private void ReportSettingsUnavailable(Exception ex)
     {
-        LoggerInstance.Warning($"Settings menu unavailable; S1CORE diagnostics remain active. Install a compatible ModSettings build to enable in-game controls. ({ex.GetType().Name}: {ex.Message})");
+        LoggerInstance.Msg($"Optional ModSettings menu was not registered; S1CORE preferences and diagnostics remain active. ({ex.GetType().Name}: {ex.Message})");
     }
 
     public override void OnUpdate()

@@ -25,16 +25,11 @@ jobs:
             https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip
           echo '5b2b2f3d1cd42b59ec886c5bdc2663edae87a0097a4f4a8f58c0965a99dda416  '"$RUNNER_TEMP/melonloader.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/melonloader.zip" 'MelonLoader/net6/*' -d "$RUNNER_TEMP/references"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/modsettings.zip" \
-            https://github.com/holyfurries/mod-settings/releases/download/v0.3.1/holyfurries-ModSettings-0.3.1.zip
-          echo 'd676453c6fdce76e20a24848caa4857e3a0338c92c0d679bfeab79f80a62725b  '"$RUNNER_TEMP/modsettings.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/modsettings.zip" 'Mods/ModSettings.dll' -d "$RUNNER_TEMP/references"
       - name: Build test DLL
         run: |
           dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csproj --configuration Release
           dotnet build CompatibilityHelper/CompatibilityHelper.csproj --configuration Release \
-            -p:MelonLoaderDir="$RUNNER_TEMP/references/MelonLoader" \
-            -p:ModSettingsPath="$RUNNER_TEMP/references/Mods/ModSettings.dll"
+            -p:MelonLoaderDir="$RUNNER_TEMP/references/MelonLoader"
           mkdir -p "$RUNNER_TEMP/package/Mods"
           cp CompatibilityHelper/bin/Release/net6.0/S1CORE.dll "$RUNNER_TEMP/package/Mods/"
       - name: Upload test build

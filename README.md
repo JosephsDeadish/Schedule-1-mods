@@ -76,13 +76,12 @@ selected.
 
 MelonLoader 0.7.3 is the only required mod loader/runtime dependency for the
 IL2CPP build. Install the built `S1CORE.dll` into the game's `Mods` folder,
-then restart the game. ModSettings 0.3.1 or later and Mod Manager & Phone App
-are optional settings interfaces, not S1CORE runtime requirements. The latter's
-Config and Phone Settings screens discover S1CORE's MelonPreferences category
-automatically. Preference changes are read by S1CORE during updates, so the
-FPS cap and monitoring options do not require a separate manager API reference.
-Without either settings UI, S1CORE diagnostics still run and preferences can be
-edited in `UserData/MelonPreferences.cfg`.
+then restart the game. ModSettings and Mod Manager & Phone App are optional
+settings interfaces, not required dependencies. S1CORE discovers ModSettings
+at runtime and does not compile against its DLL; the manager's Config and Phone
+Settings screens discover S1CORE's MelonPreferences category automatically.
+Without either UI, S1CORE diagnostics still run and preferences can be edited
+in `UserData/MelonPreferences.cfg`.
 When upgrading from Compatibility Helper, remove the old
 `CompatibilityHelper.dll` first; do not install both. Existing values in the
 `[CompatibilityHelper]` preference category are migrated to `[S1CORE]`.
@@ -115,17 +114,15 @@ must be enabled for the repository.
 
 ### Build
 
-Requires a .NET SDK that can target .NET 6, the `net6` directory from
-[MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3),
-and [ModSettings 0.3.1](https://github.com/holyfurries/mod-settings/releases/tag/v0.3.1)
-as a compile-time reference. Mod Manager & Phone App is discovered through
-MelonPreferences and is not a build dependency. Game assemblies are not needed
-to compile. With the build references extracted, run:
+Requires a .NET SDK that can target .NET 6 and the `net6` directory from
+[MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3).
+Neither ModSettings nor Mod Manager & Phone App is a compile-time or runtime
+requirement. Game assemblies are not needed to compile. With the MelonLoader
+references extracted, run:
 
 ```sh
 dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
-  -p:MelonLoaderDir="/path/to/MelonLoader" \
-  -p:ModSettingsPath="/path/to/ModSettings.dll"
+  -p:MelonLoaderDir="/path/to/MelonLoader"
 ```
 
 The output is `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll`.
@@ -175,13 +172,14 @@ specific versions and minimal reproductions before applying any fix.
 
 An earlier issue #2 log reached the `Menu` scene but reported that S1CORE
 could not load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
-`NullReferenceException` entries in `OnUpdate`. Initialization is guarded and
-ModSettings is optional. The newest issue #2 log records one S1CORE warning
-because ModSettings is absent, but no S1CORE errors. It proceeds beyond the
-menu into gameplay; a separate `LandVehicle.Awake` null reference is logged
-during Rain's Car Mod asset re-registration. The log does not identify the
-cause of that vehicle exception. The optional Mod Manager & Phone App reads
-the same MelonPreferences settings; `[S1CORE]` follows its documented category
+`NullReferenceException` entries in `OnUpdate`. The follow-up build guarded
+initialization, and the subsequent log records one ModSettings warning but no
+S1CORE errors; this build reports the missing optional menu at info level,
+accesses ModSettings by reflection, and does not need its DLL at build time.
+The session proceeds beyond the menu into gameplay; a separate
+`LandVehicle.Awake` null reference is logged during Rain's Car Mod asset
+re-registration. The optional Mod Manager & Phone App reads the same
+MelonPreferences settings; `[S1CORE]` follows its documented category
 discovery rule, and old values are migrated from `[CompatibilityHelper]`.
 PhoneScroll 1.4.1 is also present in the log, but the log does not establish
 whether phone scrolling or controller navigation is working.
@@ -245,12 +243,14 @@ To move toward broader, safe compatibility, the next work should be:
    Mod Manager & Phone App integration in-game; decide whether Mono is in
    scope, test each backend and game/loader version independently, and add
    validated package metadata for in-game mod managers.
-9. **Expand controller support:** Test the phone scroller in-game and against
-    PhoneScroll and Mod Manager. Add focus navigation for phone and other UGUI
-    surfaces, per-mod action adapters for mods that poll keyboard input (such
-    as pet/interact actions), and rebinding-aware prompts through the game's
-    prompt manager. Do not claim universal support without testing each target
-    mod's input path, UI, and control scheme.
+9. **Expand controller support:** Test phone scrolling in-game and against
+    PhoneScroll and Mod Manager; built-in UGUI focus navigation is not
+    overridden because Unity's input module may already handle it. Add
+    focus-navigation adapters for phone UIs that need them, per-mod action
+    adapters for mods that poll keyboard input (such as cat pet/interact
+    actions), and rebinding-aware prompts through the game's prompt manager.
+    Do not claim universal support without testing each target mod's input
+    path, UI, and control scheme.
 10. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
    Personnel, SideHustle and MeshVault through verified version-aware adapters;
    do not replace or duplicate their functionality.

@@ -3,9 +3,9 @@ using System.Reflection;
 
 namespace CompatibilityHelper;
 
-internal sealed class ControllerPhoneScroller(Action<string> warningLogger)
+internal sealed class ControllerPhoneScroller
 {
-    private readonly Action<string> warningLogger = warningLogger;
+    private readonly Action<string> warningLogger;
     private readonly List<object> scrollRects = new();
     private readonly Lazy<PropertyInfo?> currentGamepad = new(() =>
         FindType("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
@@ -17,6 +17,11 @@ internal sealed class ControllerPhoneScroller(Action<string> warningLogger)
     private float rescanTimer;
     private bool hasScanned;
     private bool warned;
+
+    internal ControllerPhoneScroller(Action<string> warningLogger)
+    {
+        this.warningLogger = warningLogger;
+    }
 
     internal void Tick(bool enabled, float deltaTime)
     {
@@ -40,12 +45,10 @@ internal sealed class ControllerPhoneScroller(Action<string> warningLogger)
                 && !upPressed && !downPressed && !leftPressed && !rightPressed)
                 return;
 
-            rescanTimer -= Math.Clamp(deltaTime, 0, 0.1f);
+            float elapsed = float.IsFinite(deltaTime) ? Math.Clamp(deltaTime, 0, 0.1f) : 0f;
+            rescanTimer -= elapsed;
             if (!hasScanned || rescanTimer <= 0)
                 RefreshScrollRects();
-
-            if (TryMovePhoneSelection(upPressed, downPressed, leftPressed, rightPressed))
-                return;
 
             object? target = FindSelectedPhoneScrollRect() ?? FindOnlyPhoneScrollRect();
             if (target == null)
@@ -56,7 +59,7 @@ internal sealed class ControllerPhoneScroller(Action<string> warningLogger)
                 || position.GetValue(target) is not float currentPosition)
                 return;
 
-            position.SetValue(target, ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, deltaTime));
+            position.SetValue(target, ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed));
         }
         catch (Exception ex)
         {
@@ -84,39 +87,6 @@ internal sealed class ControllerPhoneScroller(Action<string> warningLogger)
         }
 
         return null;
-    }
-
-    private bool TryMovePhoneSelection(bool up, bool down, bool left, bool right)
-    {
-        int directions = (up ? 1 : 0) + (down ? 1 : 0) + (left ? 1 : 0) + (right ? 1 : 0);
-        if (directions != 1)
-            return false;
-
-        Type? eventSystem = eventSystemType.Value;
-        object? current = eventSystem?.GetProperty("current", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
-        object? selected = current?.GetType().GetProperty("currentSelectedGameObject")?.GetValue(current);
-        object? transform = selected?.GetType().GetProperty("transform")?.GetValue(selected);
-        if (transform == null || !IsPhoneTransform(transform))
-            return false;
-
-        Type? selectableType = FindType("UnityEngine.UI.Selectable", "UnityEngine.UI");
-        object? selectable = GetComponent(transform, selectableType);
-        Type? vectorType = FindType("UnityEngine.Vector3", "UnityEngine.CoreModule");
-        if (selectable == null || vectorType == null)
-            return false;
-
-        object direction = Activator.CreateInstance(vectorType)!;
-        vectorType.GetField("x")?.SetValue(direction, left ? -1f : right ? 1f : 0f);
-        vectorType.GetField("y")?.SetValue(direction, up ? 1f : down ? -1f : 0f);
-        vectorType.GetField("z")?.SetValue(direction, 0f);
-
-        MethodInfo? findSelectable = selectableType?.GetMethod("FindSelectable", new[] { vectorType });
-        object? next = findSelectable?.Invoke(selectable, new[] { direction });
-        if (next == null)
-            return false;
-
-        next.GetType().GetMethod("Select", Type.EmptyTypes)?.Invoke(next, null);
-        return true;
     }
 
     private bool IsPhoneTransform(object transform)
