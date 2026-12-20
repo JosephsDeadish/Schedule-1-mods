@@ -335,9 +335,9 @@ camera/body workaround, not a fix for dialogue or NPC interaction logic. While
 the body view is active, S1CORE also suppresses only blunt/sharp melee impacts
 whose target and source are both the local player; other attackers, impact
 types, and all impacts while body view is inactive are left unchanged. If the
-exact game impact hook or runtime state cannot be verified, impacts are allowed.
-This guard does not change hit detection or prevent the swing from connecting
-with the player's collider. The body view checks state during normal mod updates and
+exact local impact-send hook or runtime state cannot be verified, impacts are
+allowed. This guard does not change hit detection or prevent the swing from
+connecting with the player's collider. The body view checks state during normal mod updates and
 restores its changes when non-vehicle eligibility closes, the local
 avatar/camera changes, the setting is disabled, a scene loads, or S1CORE shuts
 down. While enabled, it also installs a high-priority Harmony prefix on the

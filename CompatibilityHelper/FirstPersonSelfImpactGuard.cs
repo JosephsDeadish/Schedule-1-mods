@@ -28,16 +28,16 @@ internal static class FirstPersonSelfImpactGuard
             Type impactType = OnFootBodyViewRuntime.FindGameType(ImpactTypeNames);
             MethodInfo[] candidates = playerType.GetMethods(
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(method => method.Name == "ReceiveImpact"
+                .Where(method => method.Name == "SendImpact"
                     && method.ReturnType == typeof(void)
                     && method.GetParameters() is { Length: 1 } parameters
                     && parameters[0].ParameterType == impactType)
                 .ToArray();
             if (candidates.Length != 1)
-                throw new MissingMethodException(playerType.FullName, "ReceiveImpact(Impact)");
+                throw new MissingMethodException(playerType.FullName, "SendImpact(Impact)");
 
             MethodInfo prefix = typeof(FirstPersonSelfImpactGuard).GetMethod(
-                nameof(ReceiveImpactPrefix), BindingFlags.Static | BindingFlags.NonPublic)!;
+                nameof(SendImpactPrefix), BindingFlags.Static | BindingFlags.NonPublic)!;
             harmony.Patch(candidates[0], prefix: new HarmonyMethod(prefix)
             {
                 priority = Priority.First
@@ -55,7 +55,7 @@ internal static class FirstPersonSelfImpactGuard
 
     internal static void Configure(bool bodyViewActive) => enabled = bodyViewActive;
 
-    private static bool ReceiveImpactPrefix(object __instance, object __0)
+    private static bool SendImpactPrefix(object __instance, object __0)
     {
         if (!enabled)
             return true;
