@@ -23,6 +23,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private long frameSpikes;
     private double totalFrameTimeMs;
     private float maxFrameTimeMs;
+    private bool wasMonitoring;
+    private int sampledThreshold;
 
     public override void OnInitializeMelon()
     {
@@ -82,7 +84,20 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
 
         if (!monitorFrameSpikes.Value || getFrameTime == null)
+        {
+            if (wasMonitoring)
+                ResetPerformanceSummary();
+            wasMonitoring = false;
             return;
+        }
+
+        int threshold = Math.Clamp(frameSpikeThreshold.Value, 16, 1000);
+        if (!wasMonitoring || threshold != sampledThreshold)
+        {
+            ResetPerformanceSummary();
+            sampledThreshold = threshold;
+            wasMonitoring = true;
+        }
 
         try
         {
@@ -93,7 +108,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             monitoredFrames++;
             totalFrameTimeMs += frameTimeMs;
             maxFrameTimeMs = Math.Max(maxFrameTimeMs, frameTimeMs);
-            if (frameTimeMs >= Math.Clamp(frameSpikeThreshold.Value, 16, 1000))
+            if (frameTimeMs >= threshold)
                 frameSpikes++;
         }
         catch (Exception ex)
@@ -160,8 +175,12 @@ public sealed class CompatibilityHelperMod : MelonMod
 
         double averageMs = totalFrameTimeMs / monitoredFrames;
         double averageFps = averageMs > 0 ? 1000d / averageMs : 0d;
-        LoggerInstance.Msg($"Performance summary: {monitoredFrames} frames, {frameSpikes} at or above {Math.Clamp(frameSpikeThreshold.Value, 16, 1000)} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {maxFrameTimeMs:F1} ms.");
+        LoggerInstance.Msg($"Performance summary: {monitoredFrames} frames, {frameSpikes} at or above {sampledThreshold} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {maxFrameTimeMs:F1} ms.");
+        ResetPerformanceSummary();
+    }
 
+    private void ResetPerformanceSummary()
+    {
         monitoredFrames = 0;
         frameSpikes = 0;
         totalFrameTimeMs = 0;
