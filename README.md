@@ -157,6 +157,38 @@ selecting one also resets it.
 If phone scrolling encounters an exception, retries are delayed with a bounded
 backoff; disabling and re-enabling the setting retries immediately.
 
+### NPC interactions and map markers
+
+S1CORE does not discover arbitrary NPCs or shops, attach interaction prompts
+to third-party objects, or publish markers to minimap mods. These features need
+the owning mod to provide the interaction callback and marker identity/location;
+blindly attaching a prompt or exposing every NPC could duplicate existing
+interactions or reveal content that the mod intends to keep hidden.
+
+For mods using S1API 3.2.x, `InteractionPromptBuilder` can bind a prompt to a
+mod-owned object and its callback, using the game's `Interact` input so the
+configured gamepad binding can be honored. This is not a retrofit for an
+existing keyboard-only interaction, and an object with a native
+`InteractableObject` should not receive a second prompt. S1API's
+`MapPOIBuilder` can register a phone-map point of interest with a unique ID,
+label, and world position or transform. Recreate scene-owned markers after
+world reloads and use namespaced IDs to avoid collisions. These APIs are
+version-dependent: the interaction builder is available from S1API 3.2.0,
+while the map POI builder is present in 3.1.0-beta.4 and 3.1.0 and later,
+but not 3.0.6. See the [S1API interaction builder](https://github.com/ifBars/S1API/blob/v3.2.5/S1API/Interaction/InteractionPromptBuilder.cs),
+the [S1API map POI builder](https://github.com/ifBars/S1API/blob/v3.2.5/S1API/Map/MapPOIBuilder.cs),
+and [map POI lifecycle](https://github.com/ifBars/S1API/blob/v3.2.5/S1API/Map/MapPOIManager.cs).
+
+MapExpansions exposes expansion readiness and local-to-world coordinate
+conversion, but that does not automatically register an expansion's shops or
+NPCs as map markers. A cooperating expansion/mod must provide the relevant
+landmark data and convert its local coordinates after the expansion is ready.
+Phone-map POIs also do not guarantee visibility on a separate minimap: minimap
+mods use different marker sources and filters, so each needs a targeted adapter
+or an agreed marker-registration API. See the
+[MapExpansions API](https://github.com/DooDesch-Mods/ScheduleOne-MapExpansions/blob/v1.8.8/Api/MapExpansionsApi.cs)
+and [map definitions](https://github.com/DooDesch-Mods/ScheduleOne-MapExpansions/blob/v1.8.8/Api/MapDefinitions.cs).
+
 ### Install and use
 
 MelonLoader 0.7.3 is the only required mod loader/runtime dependency for the
