@@ -29,6 +29,7 @@ internal static class OnFootBodyViewChecks
             ActiveSkateboardPresent: false,
             IsRagdolled: false,
             CameraModeIsDefault: true,
+            DialogueInProgress: false,
             ViewingAvatar: false,
             FreeCamEnabled: false,
             CameraTransformOverridden: false);
@@ -43,6 +44,7 @@ internal static class OnFootBodyViewChecks
             eligible with { ActiveSkateboardPresent = true },
             eligible with { IsRagdolled = true },
             eligible with { CameraModeIsDefault = false },
+            eligible with { DialogueInProgress = true },
             eligible with { ViewingAvatar = true },
             eligible with { FreeCamEnabled = true },
             eligible with { CameraTransformOverridden = true }
@@ -66,6 +68,18 @@ internal static class OnFootBodyViewChecks
         fixture.Controller.Tick(enabled: true);
         Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled,
             "The active body view was incorrectly mistaken for an unsafe pre-existing state.");
+
+        fixture.Binding.Eligible = false;
+        fixture.CurrentBinding = fixture.Binding.Create("player");
+        fixture.Controller.Tick(enabled: true);
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled,
+            "An NPC dialogue transition was not restored.");
+
+        fixture.Binding.Eligible = true;
+        fixture.CurrentBinding = fixture.Binding.Create("player");
+        fixture.Controller.Tick(enabled: true);
+        Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled,
+            "The body view did not resume after dialogue ended.");
 
         fixture.Binding.Eligible = false;
         fixture.CurrentBinding = fixture.Binding.Create("player");

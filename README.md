@@ -326,7 +326,13 @@ While body view is enabled, it only
 shows the local avatar and hides its head when the local player has no vehicle
 or vehicle seat, is not skating or ragdolled, and the game camera is in its
 default mode with avatar viewing, free camera, and the camera's transform
-override inactive. It checks these states during normal mod updates and
+override inactive. It also restores the normal body/head state while the
+dialogue canvas reports an open NPC conversation (`IsOpen`, with an `isActive`
+fallback for older builds), then can reacquire the body view after the
+conversation closes. If a canvas is present but its open state cannot be read,
+the feature stays inactive rather than guessing. This is a conservative
+camera/body workaround, not a fix for dialogue or NPC interaction logic. It
+checks these states during normal mod updates and
 restores its changes when non-vehicle eligibility closes, the local
 avatar/camera changes, the setting is disabled, a scene loads, or S1CORE shuts
 down. While enabled, it also installs a high-priority Harmony prefix on the

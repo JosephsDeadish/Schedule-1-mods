@@ -82,6 +82,8 @@ internal static class OnFootBodyViewRuntimeTests
                 (() => player.ActiveSkateboard = new object(), () => player.ActiveSkateboard = null, false),
                 (() => player.IsRagdolled = true, () => player.IsRagdolled = false, false),
                 (() => camera.CameraMode = "Other", () => camera.CameraMode = "Default", false),
+                (() => ScheduleOne.UI.DialogueCanvas.Instance.IsOpen = true,
+                    () => ScheduleOne.UI.DialogueCanvas.Instance.IsOpen = false, false),
                 (() => camera.ViewingAvatar = true, () => camera.ViewingAvatar = false, false),
                 (() => camera.FreeCamEnabled = true, () => camera.FreeCamEnabled = false, false),
                 (() => camera.transformOverriden = true, () => camera.transformOverriden = false, false)
@@ -369,5 +371,14 @@ namespace ScheduleOne.PlayerScripts
         public bool FreeCamEnabled { get; set; }
         public bool transformOverriden { get; set; }
         public int GetInstanceID() => GetHashCode();
+    }
+}
+
+namespace ScheduleOne.UI
+{
+    internal sealed class DialogueCanvas
+    {
+        public static DialogueCanvas Instance { get; set; } = new();
+        public bool IsOpen { get; set; }
     }
 }

@@ -12,6 +12,7 @@ internal readonly record struct OnFootBodyViewGates(
     bool ActiveSkateboardPresent,
     bool IsRagdolled,
     bool CameraModeIsDefault,
+    bool DialogueInProgress,
     bool ViewingAvatar,
     bool FreeCamEnabled,
     bool CameraTransformOverridden)
@@ -27,6 +28,7 @@ internal readonly record struct OnFootBodyViewGates(
         && !ActiveSkateboardPresent
         && !IsRagdolled
         && CameraModeIsDefault
+        && !DialogueInProgress
         && !ViewingAvatar
         && !FreeCamEnabled
         && !CameraTransformOverridden;
@@ -325,12 +327,18 @@ internal static class OnFootBodyViewRuntime
         { "Il2CppScheduleOne.PlayerScripts.Player", "ScheduleOne.PlayerScripts.Player" };
     private static readonly string[] CameraTypeNames =
         { "Il2CppScheduleOne.PlayerScripts.PlayerCamera", "ScheduleOne.PlayerScripts.PlayerCamera" };
+    private static readonly string[] DialogueCanvasTypeNames =
+        { "Il2CppScheduleOne.UI.DialogueCanvas", "ScheduleOne.UI.DialogueCanvas" };
+    private static readonly string[] DialogueOpenMemberNames = { "IsOpen", "isActive" };
     private static readonly string[] TransformTypeNames =
         { "Il2CppUnityEngine.Transform", "UnityEngine.Transform" };
+    private static readonly AssemblyAwareCache<Type> DialogueCanvasType =
+        new(() => FindOptionalGameType(DialogueCanvasTypeNames));
     private static readonly ConcurrentDictionary<string[], Type> GameTypes = new(new TypeNamesComparer());
     private static readonly ConcurrentDictionary<(Type Type, string Name, bool IsStatic), MemberAccessor> Members = new();
     private static readonly ConcurrentDictionary<(Type Type, string Name, Type? Parameter), MethodInfo> Methods = new();
     private static readonly ConcurrentDictionary<(Type Avatar, Type Transform), ChildrenMethod> ChildrenMethods = new();
+    private static readonly ConcurrentDictionary<Type, string> DialogueOpenMembers = new();
     // Bindings are immutable snapshots; a weak cache neither retargets restoration nor retains old scene objects.
     private static WeakReference<RuntimeBinding>? lastBinding;
 
@@ -362,6 +370,7 @@ internal static class OnFootBodyViewRuntime
             ReadBool(player, "IsRagdolled"),
             string.Equals(ReadMember(camera.GetType(), camera, "CameraMode", isStatic: false)?.ToString(),
                 "Default", StringComparison.Ordinal),
+            IsNpcDialogueOpen(),
             ReadBool(camera, "ViewingAvatar"),
             ReadBool(camera, "FreeCamEnabled"),
             ReadBool(camera, "transformOverriden"));
@@ -406,6 +415,62 @@ internal static class OnFootBodyViewRuntime
         else
             lastBinding.SetTarget(binding);
         return binding;
+    }
+
+    private static bool IsNpcDialogueOpen()
+    {
+        Type? canvasType = DialogueCanvasType.Value;
+        if (canvasType == null)
+            return false;
+
+        object? canvas = ReadMember(canvasType, null, "Instance", isStatic: true);
+        if (canvas == null)
+            return false;
+
+        string memberName = DialogueOpenMembers.GetOrAdd(canvas.GetType(), ResolveDialogueOpenMember);
+        return memberName.Length == 0 || ReadBool(canvas, memberName);
+    }
+
+    private static string ResolveDialogueOpenMember(Type type)
+    {
+        foreach (string name in DialogueOpenMemberNames)
+        {
+            try
+            {
+                MemberAccessor member = FindMember(type, name, isStatic: false);
+                Type? valueType = member.Property?.PropertyType ?? member.Field?.FieldType;
+                if (valueType == typeof(bool))
+                    return name;
+            }
+            catch (MissingMemberException)
+            {
+                // Older builds expose the dialogue canvas state under a different name.
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static Type? FindOptionalGameType(params string[] names)
+    {
+        foreach (string name in names)
+        {
+            Type? type = Type.GetType(name, throwOnError: false);
+            if (type != null)
+                return type;
+        }
+
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            foreach (string name in names)
+            {
+                Type? type = assembly.GetType(name, throwOnError: false);
+                if (type != null)
+                    return type;
+            }
+        }
+
+        return null;
     }
 
     internal static bool IsEligibleCamera(object camera)
