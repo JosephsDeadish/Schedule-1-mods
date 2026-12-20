@@ -45,10 +45,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   installed frameworks, but does not check whether they are compatible.
 - A manual inventory of loaded Polyfill, S1API, S1MAPI, Personnel, SideHustle,
   MeshVault, Based, Fortify Your Base, House Builder, and Chassis components.
-  It reports names and available versions from loaded assemblies and registered
-  MelonLoader mods/plugins; absence means only "not detected", not a missing
-  dependency. It neither replaces these frameworks nor validates compatibility
-  or applies fixes.
+  It prefers registered Melon mod versions and labels assembly fallback
+  versions explicitly; assembly and mod versions are distinct metadata and
+  may not match the release version. Absence means only "not detected", not a
+  missing dependency. It neither replaces these frameworks nor validates
+  compatibility or applies fixes.
 - Controller-driven vertical scrolling for the selected phone UI panel when a
   gamepad is connected. D-pad presses step the selected phone list; the left
   stick scrolls it continuously. The setting is on by default and can be
@@ -224,6 +225,10 @@ At runtime the helper resolves Unity's generated `Application` and `Time` APIs
 from the game installation. If they cannot be found, FPS control or frame
 monitoring is unavailable and a warning is written to the log; the patch scan
 remains available.
+The framework inventory prefers registered Melon mod versions and labels
+assembly-derived version metadata separately. Assembly versions are not
+assumed to equal release versions, and the inventory does not declare missing
+dependencies or known-compatible game versions.
 
 ### Investigating shutdown patch errors
 

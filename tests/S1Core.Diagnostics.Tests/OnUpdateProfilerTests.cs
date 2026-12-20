@@ -5,6 +5,7 @@ internal static class OnUpdateProfilerTests
     internal static void Run()
     {
         int calls = 0;
+        int allocationReads = 0;
         long timestamp = 0;
         long allocatedBytes = 0;
         bool fail = false;
@@ -14,10 +15,14 @@ internal static class OnUpdateProfilerTests
             if (fail)
                 throw new InvalidOperationException("clock failed");
             return timestamp;
-        }, 1000, () => allocatedBytes);
+        }, 1000, () =>
+        {
+            allocationReads++;
+            return allocatedBytes;
+        });
 
-        Check(!profiler.Begin(false, out _) && calls == 0,
-            "Disabled profiling must not read the clock.");
+        Check(!profiler.Begin(false, out _) && calls == 0 && allocationReads == 0,
+            "Disabled profiling must not read the clock or allocation counter.");
         Check(profiler.Begin(true, out long start), "Profiling should start.");
         timestamp = 10;
         allocatedBytes = 24;
@@ -45,10 +50,13 @@ internal static class OnUpdateProfilerTests
         Check(profiler.Count == 1 && profiler.TotalAllocatedBytes == 0,
             "Zero elapsed time and allocation must still count as an invocation.");
         int callsBeforeDisable = calls;
-        Check(!profiler.Begin(false, out _) && calls == callsBeforeDisable && profiler.Count == 0,
-            "Disabling must clear samples without reading the clock.");
-        Check(!profiler.Begin(false, out _) && calls == callsBeforeDisable,
-            "Repeated disabled updates must not read the clock.");
+        int allocationReadsBeforeDisable = allocationReads;
+        Check(!profiler.Begin(false, out _) && calls == callsBeforeDisable
+            && allocationReads == allocationReadsBeforeDisable && profiler.Count == 0,
+            "Disabling must clear samples without reading the clock or allocation counter.");
+        Check(!profiler.Begin(false, out _) && calls == callsBeforeDisable
+            && allocationReads == allocationReadsBeforeDisable,
+            "Repeated disabled updates must not read the clock or allocation counter.");
 
         fail = true;
         Check(!profiler.Begin(true, out _) && profiler.Failed,

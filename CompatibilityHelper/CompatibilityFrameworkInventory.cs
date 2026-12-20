@@ -16,20 +16,25 @@ internal static class CompatibilityFrameworkInventory
         ("Chassis", "chassis")
     };
 
-    internal static IReadOnlyList<string> Format(IEnumerable<(string Name, string Version)> components)
+    internal static IReadOnlyList<string> Format(
+        IEnumerable<(string Name, string? Version, bool IsRegisteredMod)> components)
     {
         var available = components
             .Where(component => !string.IsNullOrWhiteSpace(component.Name))
-            .Select(component => (Name: component.Name.Trim(), component.Version))
+            .Select(component => (Name: component.Name.Trim(), component.Version, component.IsRegisteredMod))
             .ToArray();
 
         return Frameworks.Select(framework =>
         {
-            string[] matches = available
+            var matches = available
                 .Where(component => Normalize(component.Name).StartsWith(framework.Prefix, StringComparison.Ordinal))
-                .Select(component => string.IsNullOrWhiteSpace(component.Version)
-                    ? component.Name
-                    : $"{component.Name} {component.Version}")
+                .GroupBy(component => Normalize(component.Name), StringComparer.Ordinal)
+                .Select(group =>
+                {
+                    var mod = group.FirstOrDefault(component => component.IsRegisteredMod);
+                    return string.IsNullOrEmpty(mod.Name) ? group.First() : mod;
+                })
+                .Select(component => FormatVersion(component))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -38,6 +43,14 @@ internal static class CompatibilityFrameworkInventory
                 ? $"{framework.Name}: not detected in loaded assemblies or registered MelonLoader mods/plugins."
                 : $"{framework.Name}: detected ({string.Join(", ", matches)}).";
         }).ToArray();
+    }
+
+    private static string FormatVersion((string Name, string? Version, bool IsRegisteredMod) component)
+    {
+        string source = component.IsRegisteredMod ? "mod version" : "assembly version";
+        return string.IsNullOrWhiteSpace(component.Version)
+            ? $"{component.Name} ({source} unavailable)"
+            : $"{component.Name} ({source} {component.Version})";
     }
 
     private static string Normalize(string value)

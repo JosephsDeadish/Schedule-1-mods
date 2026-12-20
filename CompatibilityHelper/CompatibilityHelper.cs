@@ -499,12 +499,12 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogCompatibilityFrameworks()
     {
         LoggerInstance.Msg("Compatibility framework inventory: presence only; this does not verify compatibility, dependencies, or apply fixes.");
-        var components = new List<(string Name, string Version)>();
+        var components = new List<(string Name, string? Version, bool IsRegisteredMod)>();
         foreach (var melon in MelonBase.RegisteredMelons)
         {
             try
             {
-                components.Add((melon.Info.Name, melon.Info.Version.ToString()));
+                components.Add((melon.Info.Name, melon.Info.Version.ToString(), true));
             }
             catch
             {
@@ -518,7 +518,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             {
                 string? name = assembly.GetName().Name;
                 if (!string.IsNullOrWhiteSpace(name))
-                    components.Add((name, assembly.GetName().Version?.ToString() ?? ""));
+                    components.Add((name, assembly.GetName().Version?.ToString(), false));
             }
             catch
             {
