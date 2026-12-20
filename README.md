@@ -11,9 +11,17 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   Unity's `Application.targetFrameRate` only when enabled or changed; it does
   not change VSync, which may take precedence. Disabling the cap restores the
   previous value unless another mod has changed it.
+- Optional frame-spike monitoring, off by default. It counts Unity frame
+  intervals that meet the configured threshold and records average and longest
+  frame times. Use **Report** in Settings > Mods to write a summary to the
+  MelonLoader log; reporting resets the counters.
 - Settings in the game's Mods settings tab via ModSettings, also saved in
   `UserData/MelonPreferences.cfg` under `[CompatibilityHelper]`.
 
+The Harmony scan lists patch owners and their prefix, postfix, transpiler, and
+finalizer methods for shared targets. This makes overlaps easier to investigate,
+but a shared method is not necessarily a conflict. Frame monitoring measures
+frame intervals, not their cause; it does not profile mods or prevent spikes.
 This is a diagnostic aid, not an automatic conflict resolver. It cannot repair
 outdated mods, detect every incompatibility (including non-Harmony patches), or
 guarantee improved performance or stable FPS. Harmony owner IDs may not match
@@ -27,9 +35,11 @@ Install MelonLoader 0.7.3 and
 0.3.1 or later for IL2CPP. Install the built `CompatibilityHelper.dll` into
 the game's `Mods` folder alongside `ModSettings.dll`, then restart the game.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
-Helper. Select **Scan** to log shared Harmony targets; optionally enable and set
-the FPS cap. If the Mods tab cannot be built, consult the log and edit the
-preferences file directly.
+Helper. Select **Scan** to log shared Harmony targets. To collect frame
+interval statistics, enable **Monitor frame spikes**, choose a threshold, play
+for a while, then select **Report**. Optionally enable and set the FPS cap. If
+the Mods tab cannot be built, consult the log and edit the preferences file
+directly.
 
 ### Download a test build
 
@@ -59,6 +69,7 @@ dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
 
 The output is `CompatibilityHelper/bin/Release/net6.0/CompatibilityHelper.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.
-At runtime the FPS cap resolves Unity's generated `Application` API from the
-game installation. If that API cannot be found, the cap is unavailable and a
-warning is written to the log; the patch scan remains available.
+At runtime the helper resolves Unity's generated `Application` and `Time` APIs
+from the game installation. If they cannot be found, FPS control or frame
+monitoring is unavailable and a warning is written to the log; the patch scan
+remains available.

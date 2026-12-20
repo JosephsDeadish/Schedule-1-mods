@@ -11,17 +11,26 @@ public sealed class CompatibilityHelperMod : MelonMod
     private const string ModName = "Compatibility Helper";
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
+    private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
+    private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private bool capApplied;
     private int previousCap;
     private int appliedCap;
     private Func<int>? getFrameRate;
     private Action<int>? setFrameRate;
+    private Func<float>? getFrameTime;
+    private long monitoredFrames;
+    private long frameSpikes;
+    private double totalFrameTimeMs;
+    private float maxFrameTimeMs;
 
     public override void OnInitializeMelon()
     {
         var preferences = MelonPreferences.CreateCategory("CompatibilityHelper");
         capEnabled = preferences.CreateEntry("EnableFrameRateCap", false);
         frameRate = preferences.CreateEntry("FrameRateCap", 60);
+        monitorFrameSpikes = preferences.CreateEntry("MonitorFrameSpikes", false);
+        frameSpikeThreshold = preferences.CreateEntry("FrameSpikeThresholdMs", 100);
 
         try
         {
@@ -30,38 +39,68 @@ public sealed class CompatibilityHelperMod : MelonMod
                 ?? throw new MissingMemberException(application.FullName, "targetFrameRate");
             getFrameRate = (Func<int>)targetFrameRate.GetMethod!.CreateDelegate(typeof(Func<int>));
             setFrameRate = (Action<int>)targetFrameRate.SetMethod!.CreateDelegate(typeof(Action<int>));
+
+            var time = Type.GetType("UnityEngine.Time, UnityEngine.CoreModule", throwOnError: true)!;
+            var unscaledDeltaTime = time.GetProperty("unscaledDeltaTime")
+                ?? throw new MissingMemberException(time.FullName, "unscaledDeltaTime");
+            getFrameTime = (Func<float>)unscaledDeltaTime.GetMethod!.CreateDelegate(typeof(Func<float>));
         }
         catch (Exception ex)
         {
-            LoggerInstance.Warning($"FPS cap unavailable: could not access Unity's target frame rate: {ex.Message}");
+            LoggerInstance.Warning($"Unity frame diagnostics unavailable: {ex.Message}");
         }
 
         Settings.toggle(ModName, "Enable FPS cap", capEnabled);
         Settings.slider(ModName, "FPS cap", frameRate, 30, 240);
+        Settings.toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
+        Settings.slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
+        Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
     }
 
     public override void OnUpdate()
     {
-        if (getFrameRate == null || setFrameRate == null)
-            return;
-
-        if (!capEnabled.Value)
+        if (getFrameRate != null && setFrameRate != null)
         {
-            RestoreCap();
-            return;
+            if (!capEnabled.Value)
+            {
+                RestoreCap();
+            }
+            else
+            {
+                int target = Math.Clamp(frameRate.Value, 30, 240);
+                if (!capApplied || target != appliedCap)
+                {
+                    if (!capApplied || getFrameRate() != appliedCap)
+                        previousCap = getFrameRate();
+
+                    setFrameRate(target);
+                    appliedCap = target;
+                    capApplied = true;
+                }
+            }
         }
 
-        int target = Math.Clamp(frameRate.Value, 30, 240);
-        if (capApplied && target == appliedCap)
+        if (!monitorFrameSpikes.Value || getFrameTime == null)
             return;
 
-        if (!capApplied || getFrameRate() != appliedCap)
-            previousCap = getFrameRate();
+        try
+        {
+            float frameTimeMs = getFrameTime() * 1000f;
+            if (!float.IsFinite(frameTimeMs) || frameTimeMs < 0f)
+                return;
 
-        setFrameRate(target);
-        appliedCap = target;
-        capApplied = true;
+            monitoredFrames++;
+            totalFrameTimeMs += frameTimeMs;
+            maxFrameTimeMs = Math.Max(maxFrameTimeMs, frameTimeMs);
+            if (frameTimeMs >= Math.Clamp(frameSpikeThreshold.Value, 16, 1000))
+                frameSpikes++;
+        }
+        catch (Exception ex)
+        {
+            monitorFrameSpikes.Value = false;
+            LoggerInstance.Warning($"Frame spike monitoring stopped after a Unity timing error: {ex.Message}");
+        }
     }
 
     public override void OnDeinitializeMelon() => RestoreCap();
@@ -81,14 +120,51 @@ public sealed class CompatibilityHelperMod : MelonMod
         int count = 0;
         foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
         {
-            var owners = HarmonyLib.Harmony.GetPatchInfo(method)?.Owners.Distinct().OrderBy(owner => owner).ToArray();
-            if (owners == null || owners.Length < 2)
+            var patches = HarmonyLib.Harmony.GetPatchInfo(method);
+            if (patches == null || patches.Owners.Count < 2)
                 continue;
 
-            LoggerInstance.Msg($"Shared patch target: {method.DeclaringType?.FullName}.{method} | Harmony owners: {string.Join(", ", owners)}");
+            LoggerInstance.Msg($"Shared patch target: {method.DeclaringType?.FullName}.{method}");
+            LogPatchOwners("prefix", patches.Prefixes);
+            LogPatchOwners("postfix", patches.Postfixes);
+            LogPatchOwners("transpiler", patches.Transpilers);
+            LogPatchOwners("finalizer", patches.Finalizers);
             count++;
         }
 
         LoggerInstance.Msg($"Harmony scan complete: {count} shared targets. Shared targets are not necessarily conflicts.");
+    }
+
+    private void LogPatchOwners(string category, IEnumerable<HarmonyLib.Patch> patches)
+    {
+        foreach (var group in patches.GroupBy(patch => patch.owner).OrderBy(group => group.Key))
+        {
+            var names = group.Select(patch => patch.PatchMethod.DeclaringType?.FullName + "." + patch.PatchMethod.Name);
+            LoggerInstance.Msg($"  {category} | {group.Key}: {string.Join(", ", names)}");
+        }
+    }
+
+    private void LogPerformanceSummary()
+    {
+        if (getFrameTime == null)
+        {
+            LoggerInstance.Warning("Performance summary unavailable: Unity frame timing could not be accessed.");
+            return;
+        }
+
+        if (monitoredFrames == 0)
+        {
+            LoggerInstance.Msg("Performance summary has no samples. Enable frame spike monitoring and play for a while first.");
+            return;
+        }
+
+        double averageMs = totalFrameTimeMs / monitoredFrames;
+        double averageFps = averageMs > 0 ? 1000d / averageMs : 0d;
+        LoggerInstance.Msg($"Performance summary: {monitoredFrames} frames, {frameSpikes} at or above {Math.Clamp(frameSpikeThreshold.Value, 16, 1000)} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {maxFrameTimeMs:F1} ms.");
+
+        monitoredFrames = 0;
+        frameSpikes = 0;
+        totalFrameTimeMs = 0;
+        maxFrameTimeMs = 0;
     }
 }
