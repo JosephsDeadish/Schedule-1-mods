@@ -96,6 +96,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
             "Main-thread stall threshold (ms)", "Minimum delay without an S1CORE Update heartbeat before the watchdog records a stall.");
         runtimeInitialized = true;
+        ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message));
@@ -221,6 +222,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void UpdateCore()
     {
+        ExpansionMapMarkers.Tick();
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
         mainThreadStallWatchdog?.SetActivity("S1CORE vehicle diagnostics");
         TryEnableVehicleDiagnostics();
@@ -431,6 +433,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         runtimeInitialized = false;
         harmonyScan?.Cancel();
         harmonyScan = null;
+        ExpansionMapMarkers.Shutdown();
         mainThreadStallWatchdog?.Dispose();
         mainThreadStallWatchdog = null;
         onFootBodyView?.Reset();
