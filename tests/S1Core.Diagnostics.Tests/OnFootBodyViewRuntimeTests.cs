@@ -82,8 +82,8 @@ internal static class OnFootBodyViewRuntimeTests
                 (() => player.ActiveSkateboard = new object(), () => player.ActiveSkateboard = null, false),
                 (() => player.IsRagdolled = true, () => player.IsRagdolled = false, false),
                 (() => camera.CameraMode = "Other", () => camera.CameraMode = "Default", false),
-                (() => ScheduleOne.UI.DialogueCanvas.Instance.IsOpen = true,
-                    () => ScheduleOne.UI.DialogueCanvas.Instance.IsOpen = false, false),
+                (() => ScheduleOne.UI.DialogueCanvas.Instance!.IsOpen = true,
+                    () => ScheduleOne.UI.DialogueCanvas.Instance!.IsOpen = false, false),
                 (() => camera.ViewingAvatar = true, () => camera.ViewingAvatar = false, false),
                 (() => camera.FreeCamEnabled = true, () => camera.FreeCamEnabled = false, false),
                 (() => camera.transformOverriden = true, () => camera.transformOverriden = false, false)
@@ -100,6 +100,12 @@ internal static class OnFootBodyViewRuntimeTests
                 gate.Clear();
                 Check(OnFootBodyViewRuntime.Capture()!.Eligible, "A cleared gate remained cached.");
             }
+
+            ScheduleOne.UI.DialogueCanvas? dialogueCanvas = ScheduleOne.UI.DialogueCanvas.Instance;
+            ScheduleOne.UI.DialogueCanvas.Instance = null;
+            Check(OnFootBodyViewRuntime.Capture()?.Eligible == false,
+                "The body view must fail closed when dialogue state cannot be inspected.");
+            ScheduleOne.UI.DialogueCanvas.Instance = dialogueCanvas;
 
             avatar.Effects.DisableHead = true;
             Check(!OnFootBodyViewRuntime.Capture()!.CanAcquire, "Head state must be read live.");
@@ -378,7 +384,7 @@ namespace ScheduleOne.UI
 {
     internal sealed class DialogueCanvas
     {
-        public static DialogueCanvas Instance { get; set; } = new();
+        public static DialogueCanvas? Instance { get; set; } = new();
         public bool IsOpen { get; set; }
     }
 }

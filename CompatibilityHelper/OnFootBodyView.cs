@@ -421,11 +421,11 @@ internal static class OnFootBodyViewRuntime
     {
         Type? canvasType = DialogueCanvasType.Value;
         if (canvasType == null)
-            return false;
+            return true;
 
         object? canvas = ReadMember(canvasType, null, "Instance", isStatic: true);
         if (canvas == null)
-            return false;
+            return true;
 
         string memberName = DialogueOpenMembers.GetOrAdd(canvas.GetType(), ResolveDialogueOpenMember);
         return memberName.Length == 0 || ReadBool(canvas, memberName);

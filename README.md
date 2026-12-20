@@ -339,10 +339,11 @@ default mode with avatar viewing, free camera, and the camera's transform
 override inactive. It also restores the normal body/head state while the
 dialogue canvas reports an open NPC conversation (`IsOpen`, with an `isActive`
 fallback for older builds), then can reacquire the body view after the
-conversation closes. If a canvas is present but its open state cannot be read,
+conversation closes. If the dialogue canvas or its open state cannot be found,
 the feature stays inactive rather than guessing. This is a conservative
 camera/body workaround, not a fix for dialogue or NPC interaction logic. While
-the body view is active, S1CORE also suppresses only blunt/sharp melee impacts
+the body view is active, S1CORE also suppresses only known blunt/sharp metal or
+wood melee impacts
 whose target and source are both the local player; other attackers, impact
 types, and all impacts while body view is inactive are left unchanged. If the
 exact local impact-send hook or runtime state cannot be verified, impacts are

@@ -11,5 +11,7 @@ internal static class FirstPersonSelfImpactGuardMath
             && targetIsLocalPlayer
             && sourceIsLocalPlayer
             && (string.Equals(impactType, "BluntMetal", StringComparison.Ordinal)
-                || string.Equals(impactType, "SharpMetal", StringComparison.Ordinal));
+                || string.Equals(impactType, "BluntWood", StringComparison.Ordinal)
+                || string.Equals(impactType, "SharpMetal", StringComparison.Ordinal)
+                || string.Equals(impactType, "SharpWood", StringComparison.Ordinal));
 }
