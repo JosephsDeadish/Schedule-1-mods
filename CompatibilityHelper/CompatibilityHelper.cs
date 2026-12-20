@@ -26,9 +26,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private float maxFrameTimeMs;
     private bool wasMonitoring;
     private int sampledThreshold;
-    private long sceneLoadedAt;
-    private int pendingSceneIndex;
-    private string? pendingSceneName;
+    private readonly List<PendingScene> pendingScenes = new();
 
     public override void OnInitializeMelon()
     {
@@ -130,27 +128,35 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         if (monitorSceneInitialization?.Value != true)
         {
-            pendingSceneName = null;
+            pendingScenes.Clear();
             return;
         }
 
-        pendingSceneIndex = buildIndex;
-        pendingSceneName = sceneName;
-        sceneLoadedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (pendingScenes.Count == 32)
+            pendingScenes.RemoveAt(0);
+
+        pendingScenes.Add(new PendingScene(buildIndex, sceneName, System.Diagnostics.Stopwatch.GetTimestamp()));
     }
 
     public override void OnSceneWasInitialized(int buildIndex, string sceneName)
     {
-        if (monitorSceneInitialization?.Value != true
-            || pendingSceneName == null
-            || pendingSceneIndex != buildIndex
-            || !string.Equals(pendingSceneName, sceneName, StringComparison.Ordinal))
+        if (monitorSceneInitialization?.Value != true)
+        {
+            pendingScenes.Clear();
+            return;
+        }
+
+        int pendingIndex = pendingScenes.FindIndex(scene =>
+            scene.BuildIndex == buildIndex
+            && string.Equals(scene.SceneName, sceneName, StringComparison.Ordinal));
+        if (pendingIndex < 0)
             return;
 
-        double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - sceneLoadedAt)
+        PendingScene pendingScene = pendingScenes[pendingIndex];
+        pendingScenes.RemoveAt(pendingIndex);
+        double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - pendingScene.LoadedAt)
             * 1000d / System.Diagnostics.Stopwatch.Frequency;
         LoggerInstance.Msg($"Scene initialization interval: {sceneName} (build {buildIndex}), {elapsedMs:F1} ms between MelonLoader scene-loaded and scene-initialized callbacks.");
-        pendingSceneName = null;
     }
 
     private void RestoreCap()
@@ -219,4 +225,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         totalFrameTimeMs = 0;
         maxFrameTimeMs = 0;
     }
+
+    private readonly record struct PendingScene(int BuildIndex, string SceneName, long LoadedAt);
 }
