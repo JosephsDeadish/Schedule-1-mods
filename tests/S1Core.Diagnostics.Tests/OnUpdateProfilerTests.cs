@@ -23,14 +23,14 @@ internal static class OnUpdateProfilerTests
         allocatedBytes = 24;
         profiler.End(start);
         timestamp = 15;
-        allocatedBytes = 64;
+        allocatedBytes = 36;
         Check(profiler.Begin(true, out start), "Profiling should continue.");
         timestamp = 40;
         allocatedBytes = 100;
         profiler.End(start);
         Check(profiler.Count == 2 && profiler.TotalMilliseconds == 35
             && profiler.AverageMilliseconds == 17.5 && profiler.MaxMilliseconds == 25
-            && profiler.TotalAllocatedBytes == 100 && profiler.AverageAllocatedBytes == 50
+            && profiler.TotalAllocatedBytes == 88 && profiler.AverageAllocatedBytes == 44
             && profiler.MaxAllocatedBytes == 64,
             "Profiling must aggregate elapsed time and per-invocation allocations.");
 
