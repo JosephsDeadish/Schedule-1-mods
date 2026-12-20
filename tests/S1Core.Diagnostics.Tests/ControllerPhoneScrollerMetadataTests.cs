@@ -1,0 +1,154 @@
+using System.Collections;
+using System.Reflection;
+using CompatibilityHelper;
+using UnityEngine.InputSystem;
+
+internal static class ControllerPhoneScrollerMetadataTests
+{
+    internal static void Run()
+    {
+        var oldPad = Gamepad.current;
+        var oldEventSystem = UnityEngine.EventSystems.EventSystem.current;
+        var oldObjects = UnityEngine.Object.Objects;
+        int oldSearchCount = UnityEngine.Object.SearchCount;
+        bool oldThrowOnSearch = UnityEngine.Object.ThrowOnSearch;
+        bool? oldIncludeInactive = UnityEngine.Object.IncludeInactive;
+        try
+        {
+            RunSelectedHierarchyChecks();
+            RunAccessorChecks();
+        }
+        finally
+        {
+            Gamepad.current = oldPad;
+            UnityEngine.EventSystems.EventSystem.current = oldEventSystem;
+            UnityEngine.Object.Objects = oldObjects;
+            UnityEngine.Object.SearchCount = oldSearchCount;
+            UnityEngine.Object.ThrowOnSearch = oldThrowOnSearch;
+            UnityEngine.Object.IncludeInactive = oldIncludeInactive;
+        }
+        Console.WriteLine("Controller phone UI metadata checks passed.");
+    }
+
+    private static void RunSelectedHierarchyChecks()
+    {
+        var pad = new Gamepad();
+        pad.dpad.up.wasPressedThisFrame = true;
+        Gamepad.current = pad;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        UnityEngine.Object.ThrowOnSearch = false;
+        var first = new UnityEngine.UI.ScrollRect();
+        var second = new UnityEngine.UI.ScrollRect();
+        first.gameObject.transform.Component = first;
+        second.gameObject.transform.Component = second;
+        var child = new UnityEngine.GameObject();
+        child.transform.name = "Button";
+        child.transform.parent = first.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = child
+        };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        scroller.Tick(true, 0.1f);
+        Check(first.Writes == 1 && UnityEngine.Object.SearchCount == 0,
+            "The selected child must scroll its phone ancestor without a search.");
+        int propertyCount = Cache(scroller, "properties").Count;
+        int componentCount = Cache(scroller, "getComponentMethods").Count;
+        scroller.Tick(true, 0.1f);
+        Check(first.Writes == 2 && Cache(scroller, "properties").Count == propertyCount
+            && Cache(scroller, "getComponentMethods").Count == componentCount,
+            "Warm UI reflection metadata must be reused.");
+
+        child.transform.parent = second.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = child
+        };
+        scroller.Tick(true, 0.1f);
+        Check(second.Writes == 1 && first.Writes == 2,
+            "Replacing the event system and parent must use the live hierarchy.");
+
+        second.gameObject.activeInHierarchy = false;
+        scroller.Tick(true, 0.1f);
+        Check(second.Writes == 1, "An inactive selected list must not scroll.");
+        second.gameObject.activeInHierarchy = true;
+        second.vertical = false;
+        scroller.Tick(true, 0.1f);
+        Check(second.Writes == 1, "A non-vertical selected list must not scroll.");
+        second.vertical = true;
+        second.gameObject.transform.name = "Inventory";
+        scroller.Tick(true, 0.1f);
+        Check(second.Writes == 1, "A list outside the phone hierarchy must not scroll.");
+        second.gameObject.transform.name = "AppsCanvas";
+        pad.dpad.up.wasPressedThisFrame = false;
+        pad.dpad.down.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        Check(second.Writes == 2 && Math.Abs(second.verticalNormalizedPosition - 0.5f) < 0.0001f,
+            "Changed hierarchy names and gamepad input must be read live.");
+    }
+
+    private static void RunAccessorChecks()
+    {
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+        MethodInfo getComponent = typeof(ControllerPhoneScroller).GetMethod("GetComponent",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object first = new();
+        object second = new();
+        var typed = new TypedTransform { Component = first };
+        var generic = new GenericTransform { Component = first };
+        object? Invoke(object transform) => getComponent.Invoke(scroller,
+            new object?[] { transform, typeof(UnityEngine.UI.ScrollRect) });
+
+        Check(ReferenceEquals(Invoke(typed), first) && typed.GenericCalls == 0,
+            "The typed GetComponent overload must take precedence.");
+        typed.Component = second;
+        Check(ReferenceEquals(Invoke(typed), second), "Typed component results must not be cached.");
+        Check(ReferenceEquals(Invoke(generic), first), "Generic-only GetComponent must work.");
+        generic.Component = second;
+        Check(ReferenceEquals(Invoke(generic), second), "Generic component results must not be cached.");
+        Check(Invoke(new MissingTransform()) == null && Invoke(new MissingTransform()) == null,
+            "Missing GetComponent methods must be harmless.");
+        Check(Cache(scroller, "getComponentMethods").Count == 3,
+            "Typed, generic and missing methods must be cached separately by runtime type.");
+
+        MethodInfo readProperty = typeof(ControllerPhoneScroller).GetMethod("ReadProperty",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var missing = new MissingTransform();
+        readProperty.Invoke(scroller, new object?[] { missing, "missing", false });
+        int count = Cache(scroller, "properties").Count;
+        readProperty.Invoke(scroller, new object?[] { missing, "missing", false });
+        Check(Cache(scroller, "properties").Count == count, "Missing properties must be cached.");
+    }
+
+    private static IDictionary Cache(ControllerPhoneScroller scroller, string name)
+        => (IDictionary)typeof(ControllerPhoneScroller).GetField(name,
+            BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scroller)!;
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private sealed class TypedTransform
+    {
+        public object? Component { get; set; }
+        public int GenericCalls { get; private set; }
+        public object? GetComponent(Type type) => Component;
+        public object? GetComponent<T>()
+        {
+            GenericCalls++;
+            return Component;
+        }
+    }
+
+    private sealed class GenericTransform
+    {
+        public object? Component { get; set; }
+        public object? GetComponent<T>() => Component;
+    }
+
+    private sealed class MissingTransform { }
+}

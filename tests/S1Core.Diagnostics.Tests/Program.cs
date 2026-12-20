@@ -350,6 +350,8 @@ UnityEngine.Object.ThrowOnSearch = false;
 UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;
 Console.WriteLine("Controller phone scroller checks passed.");
+ControllerPhoneScrollerMetadataTests.Run();
+OnFootBodyViewChecks.Run();
 
 SettingsMenuIntegration.Invoke(typeof(FakeSettingsApi), "slider", "S1CORE", "FPS cap", new object(), 30, 240);
 Check(FakeSettingsApi.LastCall == "slider:S1CORE:FPS cap:30:240:False",

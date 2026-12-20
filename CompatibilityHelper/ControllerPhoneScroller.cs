@@ -7,9 +7,10 @@ internal sealed class ControllerPhoneScroller
 {
     private readonly Action<string> warningLogger;
     private readonly List<object> scrollRects = new();
-    private readonly Dictionary<(Type Type, string Name, bool InstanceOnly), PropertyInfo?> inputProperties = new();
+    private readonly Dictionary<(Type Type, string Name, bool InstanceOnly), PropertyInfo?> properties = new();
     private readonly Dictionary<Type, MethodInfo?> stickReadMethods = new();
     private readonly Dictionary<Type, FieldInfo?> vectorYFields = new();
+    private readonly Dictionary<Type, (MethodInfo? Method, bool Typed)> getComponentMethods = new();
     private readonly Lazy<PropertyInfo?> currentGamepad = new(() =>
         FindType("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
     private readonly Lazy<Type?> scrollRectType = new(() =>
@@ -22,6 +23,8 @@ internal sealed class ControllerPhoneScroller
     private float retryDelay = 0.5f;
     private bool hasScanned;
     private bool warned;
+    private PropertyInfo? eventSystemCurrent;
+    private bool eventSystemCurrentResolved;
 
     internal ControllerPhoneScroller(Action<string> warningLogger, Type? objectSearchType = null)
     {
@@ -90,7 +93,7 @@ internal sealed class ControllerPhoneScroller
         if (target == null)
             return;
 
-        PropertyInfo? position = target.GetType().GetProperty("verticalNormalizedPosition");
+        PropertyInfo? position = GetProperty(target.GetType(), "verticalNormalizedPosition");
         if (position?.CanRead != true || position.CanWrite != true
             || position.GetValue(target) is not float currentPosition)
             return;
@@ -103,15 +106,15 @@ internal sealed class ControllerPhoneScroller
     private object? FindSelectedPhoneScrollRect()
     {
         Type? eventSystem = eventSystemType.Value;
-        object? current = eventSystem?.GetProperty("current", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
-        object? selected = current?.GetType().GetProperty("currentSelectedGameObject")?.GetValue(current);
-        object? transform = selected?.GetType().GetProperty("transform")?.GetValue(selected);
+        object? current = eventSystem == null ? null : GetEventSystemCurrent(eventSystem)?.GetValue(null);
+        object? selected = ReadProperty(current, "currentSelectedGameObject");
+        object? transform = ReadProperty(selected, "transform");
         while (transform != null)
         {
             object? candidate = GetComponent(transform, scrollRectType.Value);
             if (candidate != null && IsPhoneObject(candidate))
                 return candidate;
-            transform = transform.GetType().GetProperty("parent")?.GetValue(transform);
+            transform = ReadProperty(transform, "parent");
         }
 
         return null;
@@ -121,11 +124,11 @@ internal sealed class ControllerPhoneScroller
     {
         for (int depth = 0; transform != null && depth < 32; depth++)
         {
-            string? name = transform.GetType().GetProperty("name")?.GetValue(transform) as string;
+            string? name = ReadProperty(transform, "name") as string;
             if (name?.Contains("phone", StringComparison.OrdinalIgnoreCase) == true
                 || name?.Contains("AppsCanvas", StringComparison.OrdinalIgnoreCase) == true)
                 return true;
-            transform = transform.GetType().GetProperty("parent")?.GetValue(transform)!;
+            transform = ReadProperty(transform, "parent")!;
         }
         return false;
     }
@@ -157,13 +160,13 @@ internal sealed class ControllerPhoneScroller
 
     private bool IsPhoneObject(object scrollRect)
     {
-        object? gameObject = scrollRect.GetType().GetProperty("gameObject")?.GetValue(scrollRect);
-        if (gameObject?.GetType().GetProperty("activeInHierarchy")?.GetValue(gameObject) is not true)
+        object? gameObject = ReadProperty(scrollRect, "gameObject");
+        if (ReadProperty(gameObject, "activeInHierarchy") is not true)
             return false;
-        if (scrollRect.GetType().GetProperty("vertical")?.GetValue(scrollRect) is not true)
+        if (ReadProperty(scrollRect, "vertical") is not true)
             return false;
 
-        object? transform = gameObject.GetType().GetProperty("transform")?.GetValue(gameObject);
+        object? transform = ReadProperty(gameObject, "transform");
         return transform != null && IsPhoneTransform(transform);
     }
 
@@ -173,10 +176,10 @@ internal sealed class ControllerPhoneScroller
         out bool upPressed,
         out bool downPressed)
     {
-        object? dpad = ReadInputProperty(gamepad, "dpad");
-        upPressed = ReadPressed(ReadInputProperty(dpad, "up"));
-        downPressed = ReadPressed(ReadInputProperty(dpad, "down"));
-        object? stick = ReadInputProperty(gamepad, "leftStick");
+        object? dpad = ReadProperty(gamepad, "dpad");
+        upPressed = ReadPressed(ReadProperty(dpad, "up"));
+        downPressed = ReadPressed(ReadProperty(dpad, "down"));
+        object? stick = ReadProperty(gamepad, "leftStick");
         object? vector = null;
         if (stick != null)
         {
@@ -196,40 +199,62 @@ internal sealed class ControllerPhoneScroller
         Type type = vector.GetType();
         if (!vectorYFields.TryGetValue(type, out FieldInfo? field))
             vectorYFields[type] = field = type.GetField("y", BindingFlags.Public | BindingFlags.Instance);
-        return field?.GetValue(vector) ?? ReadInputProperty(vector, "y", instanceOnly: true);
+        return field?.GetValue(vector) ?? ReadProperty(vector, "y", instanceOnly: true);
     }
 
-    private object? ReadInputProperty(object? target, string name, bool instanceOnly = false)
+    private object? ReadProperty(object? target, string name, bool instanceOnly = false)
     {
         if (target == null)
             return null;
-        Type type = target.GetType();
+        return GetProperty(target.GetType(), name, instanceOnly)?.GetValue(target);
+    }
+
+    private PropertyInfo? GetProperty(Type type, string name, bool instanceOnly = false)
+    {
         var key = (type, name, instanceOnly);
-        if (!inputProperties.TryGetValue(key, out PropertyInfo? property))
-            inputProperties[key] = property = instanceOnly
+        if (!properties.TryGetValue(key, out PropertyInfo? property))
+            properties[key] = property = instanceOnly
                 ? type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
                 : type.GetProperty(name);
-        return property?.GetValue(target);
+        return property;
     }
 
     private bool ReadPressed(object? control)
-        => ReadInputProperty(control, "wasPressedThisFrame") is true;
+        => ReadProperty(control, "wasPressedThisFrame") is true;
+
+    private PropertyInfo? GetEventSystemCurrent(Type type)
+    {
+        if (!eventSystemCurrentResolved)
+        {
+            eventSystemCurrent = type.GetProperty("current", BindingFlags.Public | BindingFlags.Static);
+            eventSystemCurrentResolved = true;
+        }
+        return eventSystemCurrent;
+    }
 
     private object? GetComponent(object transform, Type? componentType)
     {
         if (componentType == null)
             return null;
 
-        MethodInfo? typedMethod = transform.GetType().GetMethod("GetComponent", new[] { typeof(Type) });
-        if (typedMethod != null)
-            return typedMethod.Invoke(transform, new object[] { componentType });
+        Type type = transform.GetType();
+        if (!getComponentMethods.TryGetValue(type, out var accessor))
+        {
+            MethodInfo? method = type.GetMethod("GetComponent", new[] { typeof(Type) });
+            bool typed = method != null;
+            if (method == null)
+            {
+                MethodInfo? genericMethod = type.GetMethods()
+                    .FirstOrDefault(candidate => candidate.Name == "GetComponent"
+                        && candidate.IsGenericMethodDefinition
+                        && candidate.GetGenericArguments().Length == 1
+                        && candidate.GetParameters().Length == 0);
+                method = genericMethod?.MakeGenericMethod(componentType);
+            }
+            getComponentMethods[type] = accessor = (method, typed);
+        }
 
-        MethodInfo? genericMethod = transform.GetType().GetMethods()
-            .FirstOrDefault(method => method.Name == "GetComponent"
-                && method.IsGenericMethodDefinition
-                && method.GetGenericArguments().Length == 1
-                && method.GetParameters().Length == 0);
-        return genericMethod?.MakeGenericMethod(componentType).Invoke(transform, null);
+        return accessor.Method?.Invoke(transform, accessor.Typed ? new object[] { componentType } : null);
     }
 
     internal static MethodInfo? FindObjectSearchMethod(Type? unityObject)

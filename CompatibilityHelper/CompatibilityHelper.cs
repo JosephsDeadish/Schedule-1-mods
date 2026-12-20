@@ -20,6 +20,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
+    private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
     private bool runtimeInitialized;
     private bool vehicleDiagnosticAttempted;
     private bool frameTimeWarningLogged;
@@ -38,6 +39,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private int sampledThreshold;
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
+    private OnFootBodyViewController? onFootBodyView;
 
     public override void OnInitializeMelon()
     {
@@ -60,8 +62,13 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or left stick.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
+        onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
+            "On-foot first-person body view (experimental)",
+            "Show the local avatar body and hide its head only on foot in the default camera mode. Off by default; restores only state it still owns.");
         runtimeInitialized = true;
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
+        onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
+            message => LoggerInstance.Warning(message));
         TryEnableVehicleDiagnostics();
 
         try
@@ -137,6 +144,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
+        SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
@@ -155,6 +163,17 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
 
         TryEnableVehicleDiagnostics();
+        if (onFootFirstPersonBodyView.Value
+            && !OnFootBodyViewVehicleHandoff.TryInstall(
+                HarmonyInstance,
+                playerKey => onFootBodyView?.BeforeVehicleEntry(playerKey),
+                message => LoggerInstance.Warning(message)))
+            onFootFirstPersonBodyView.Value = false;
+
+        onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);
+        if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
+            onFootFirstPersonBodyView.Value = false;
+
         float deltaTime = GetFrameTimeSafely();
         try
         {
@@ -270,10 +289,17 @@ public sealed class CompatibilityHelperMod : MelonMod
             message => LoggerInstance.Msg(message));
     }
 
-    public override void OnDeinitializeMelon() => RestoreCap();
+    public override void OnDeinitializeMelon()
+    {
+        onFootBodyView?.Reset();
+        OnFootBodyViewVehicleHandoff.Clear();
+        RestoreCap();
+    }
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        onFootBodyView?.Reset();
+
         if (monitorSceneInitialization?.Value != true)
         {
             pendingScenes.Clear();

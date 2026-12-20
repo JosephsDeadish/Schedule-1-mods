@@ -128,9 +128,38 @@ The diagnostic also reports whether selected vehicle references are null or
 present (and array lengths where available). A missing or null reference is
 only a clue: availability and initialization vary by game version, and a
 present Unity wrapper may still refer to a destroyed object.
-S1CORE does not yet provide an on-foot first-person body view. The previous
-`StartVehiclesInFirstPerson` Chassis integration has been removed. If it
-changed your Chassis setting, adjust `[Chassis] StartInFirstPerson` separately.
+S1CORE has an experimental, opt-in **On-foot first-person body view** setting,
+off by default. It leaves the camera itself alone. While enabled, it only
+shows the local avatar and hides its head when the local player has no vehicle
+or vehicle seat, is not skating or ragdolled, and the game camera is in its
+default mode with avatar viewing, free camera, and the camera's transform
+override inactive. It checks these states during normal mod updates and
+restores its changes when non-vehicle eligibility closes, the local
+avatar/camera changes, the setting is disabled, a scene loads, or S1CORE shuts
+down. While enabled, it also installs a high-priority Harmony prefix on the
+verified `Player.EnterVehicle(LandVehicle, VehicleSeat)` method to restore
+before vehicle code takes ownership. If that exact hook cannot be installed, the
+setting is turned off. If a vehicle state is observed without that pre-entry
+handoff, S1CORE yields the body/head state rather than trying to override
+vehicle code, and disables the setting. S1CORE never writes camera state or
+changes another mod's preferences.
+
+The feature starts only if the body and head are not already visible/hidden;
+those states may belong to another mod. It tracks the avatar's hierarchy
+layers and leaves them alone during restoration if their membership or layer
+values changed while the feature was active. Other changes are restored only
+while the affected value still matches the value S1CORE set. If an API or
+runtime operation fails, the setting is turned off and S1CORE attempts a
+conditional rollback. This is best-effort isolation, not a guarantee of
+compatibility with third-party camera/body mods or a substitute for in-game
+testing. The reflection adapter fails closed if expected game members are
+missing. API names were checked against public Schedule I mod source:
+[0.4.7 local body visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-PropHunt/blob/bf4624e71a109ec1fd6daf5dce7d0c5f1e7cc7c9/Compat/BodyVisibility.cs)
+and [Chassis' local head visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/blob/ee90e5f032a49965445d7d6627bd538dd81bf117/Seating/FirstPersonView.cs).
+The game-state gates use public game API names, but this feature has not been
+validated in-game. The previous `StartVehiclesInFirstPerson` Chassis
+integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
+if it changed that setting.
 
 ### Download a test build
 

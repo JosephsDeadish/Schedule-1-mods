@@ -1,0 +1,195 @@
+using CompatibilityHelper;
+
+internal static class OnFootBodyViewChecks
+{
+    internal static void Run()
+    {
+        GatesFailClosed();
+        DefaultOffDoesNothing();
+        GateTransitionsRestore();
+        OwnershipChangeRestoresBeforeReapply();
+        VehicleEntryHandoffRestores();
+        MissedVehicleHandoffYieldsWithoutWrites();
+        FailureRollsBackAndStops();
+        ExternalLayerChangeIsNotOverwritten();
+        SceneResetRestores();
+        Console.WriteLine("On-foot body view checks passed.");
+    }
+
+    private static void GatesFailClosed()
+    {
+        var eligible = new OnFootBodyViewGates(
+            IsInVehicle: false,
+            CurrentVehiclePresent: false,
+            CurrentVehicleSeatPresent: false,
+            IsSkating: false,
+            ActiveSkateboardPresent: false,
+            IsRagdolled: false,
+            CameraModeIsDefault: true,
+            ViewingAvatar: false,
+            FreeCamEnabled: false,
+            CameraTransformOverridden: false);
+        Require(eligible.IsEligible, "A normal on-foot/default-camera state was rejected.");
+
+        OnFootBodyViewGates[] unsafeStates =
+        {
+            eligible with { IsInVehicle = true },
+            eligible with { CurrentVehiclePresent = true },
+            eligible with { CurrentVehicleSeatPresent = true },
+            eligible with { IsSkating = true },
+            eligible with { ActiveSkateboardPresent = true },
+            eligible with { IsRagdolled = true },
+            eligible with { CameraModeIsDefault = false },
+            eligible with { ViewingAvatar = true },
+            eligible with { FreeCamEnabled = true },
+            eligible with { CameraTransformOverridden = true }
+        };
+        Require(unsafeStates.All(state => !state.IsEligible), "An unsafe camera/player gate did not fail closed.");
+    }
+
+    private static void DefaultOffDoesNothing()
+    {
+        var fixture = new Fixture();
+        fixture.Controller.Tick(enabled: false);
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled, "Disabled feature changed state.");
+        Require(fixture.Binding.MeshWrites == 0 && fixture.Binding.HeadWrites == 0, "Disabled feature called setters.");
+    }
+
+    private static void GateTransitionsRestore()
+    {
+        var fixture = new Fixture();
+        fixture.Controller.Tick(enabled: true);
+        Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled, "Eligible on-foot view was not applied.");
+        fixture.Controller.Tick(enabled: true);
+        Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled,
+            "The active body view was incorrectly mistaken for an unsafe pre-existing state.");
+
+        fixture.Binding.Eligible = false;
+        fixture.CurrentBinding = fixture.Binding.Create("player");
+        fixture.Controller.Tick(enabled: true);
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled, "An unsafe-state transition was not restored.");
+    }
+
+    private static void OwnershipChangeRestoresBeforeReapply()
+    {
+        var first = new Fixture();
+        var second = new Fixture();
+        first.Controller = new OnFootBodyViewController(
+            () => first.CurrentBinding,
+            _ => { });
+        first.Controller.Tick(enabled: true);
+        first.CurrentBinding = second.Binding.Create("new-player");
+        first.Controller.Tick(enabled: true);
+        Require(!first.Binding.MeshesVisible && !first.Binding.HeadDisabled, "Previous owner was not restored.");
+        Require(second.Binding.MeshesVisible && second.Binding.HeadDisabled, "New eligible owner was not initialized.");
+    }
+
+    private static void FailureRollsBackAndStops()
+    {
+        var fixture = new Fixture();
+        fixture.Binding.ThrowOnHeadEnable = true;
+        fixture.Controller.Tick(enabled: true);
+        Require(fixture.Controller.HasFailed, "Setter failure did not fail closed.");
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled, "Setter failure did not roll back.");
+    }
+
+    private static void VehicleEntryHandoffRestores()
+    {
+        var fixture = new Fixture();
+        fixture.CurrentBinding = fixture.Binding.Create("player", playerKey: 123);
+        fixture.Controller = new OnFootBodyViewController(() => fixture.CurrentBinding, _ => { });
+        fixture.Controller.Tick(enabled: true);
+        fixture.Controller.BeforeVehicleEntry(123);
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled,
+            "Vehicle entry did not restore the on-foot state before handoff.");
+    }
+
+    private static void MissedVehicleHandoffYieldsWithoutWrites()
+    {
+        var fixture = new Fixture();
+        fixture.Controller.Tick(enabled: true);
+        fixture.Binding.Eligible = false;
+        fixture.Binding.VehicleStateActive = true;
+        fixture.CurrentBinding = fixture.Binding.Create("player", playerKey: 123);
+        int meshWrites = fixture.Binding.MeshWrites;
+        int headWrites = fixture.Binding.HeadWrites;
+        fixture.Controller.Tick(enabled: true);
+        Require(fixture.Controller.HasFailed, "A missed vehicle handoff did not fail closed.");
+        Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled,
+            "The fallback vehicle transition unexpectedly overrode vehicle-owned state.");
+        Require(fixture.Binding.MeshWrites == meshWrites && fixture.Binding.HeadWrites == headWrites,
+            "The fallback vehicle transition attempted further writes.");
+    }
+
+    private static void ExternalLayerChangeIsNotOverwritten()
+    {
+        var fixture = new Fixture();
+        fixture.Controller.Tick(enabled: true);
+        fixture.Binding.LayerMarker++;
+        fixture.Controller.Tick(enabled: false);
+        Require(fixture.Binding.MeshesVisible, "A changed avatar layer set was overwritten.");
+        Require(!fixture.Binding.HeadDisabled, "The independently owned head state was not restored.");
+    }
+
+    private static void SceneResetRestores()
+    {
+        var fixture = new Fixture();
+        fixture.Controller.Tick(enabled: true);
+        fixture.Controller.Reset();
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled, "Scene reset did not restore applied state.");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private sealed class Fixture
+    {
+        internal readonly FakeBinding Binding = new();
+        internal OnFootBodyViewBinding CurrentBinding;
+        internal OnFootBodyViewController Controller;
+
+        internal Fixture()
+        {
+            CurrentBinding = Binding.Create("player");
+            Controller = new OnFootBodyViewController(() => CurrentBinding, _ => { });
+        }
+    }
+
+    private sealed class FakeBinding
+    {
+        internal bool Eligible = true;
+        internal bool MeshesVisible;
+        internal bool HeadDisabled;
+        internal bool ThrowOnHeadEnable;
+        internal bool VehicleStateActive;
+        internal int LayerMarker;
+        internal int MeshWrites;
+        internal int HeadWrites;
+
+        internal OnFootBodyViewBinding Create(object ownerKey, int? playerKey = null) => new(
+            ownerKey,
+            playerKey ?? ownerKey.GetHashCode(),
+            Eligible,
+            !MeshesVisible && !HeadDisabled,
+            VehicleStateActive,
+            () => MeshesVisible,
+            visible =>
+            {
+                MeshWrites++;
+                MeshesVisible = visible;
+            },
+            () => HeadDisabled,
+            disabled =>
+            {
+                HeadWrites++;
+                if (disabled && ThrowOnHeadEnable)
+                    throw new InvalidOperationException("stubbed head setter failure");
+                HeadDisabled = disabled;
+            },
+            () => LayerMarker,
+            marker => marker is int expected && expected == LayerMarker);
+    }
+}
