@@ -155,9 +155,20 @@ Check(scrollRect.Writes == 2 && UnityEngine.Object.SearchCount == 1,
 scroller.Tick(true, 0.016f);
 Check(scrollRect.Writes == 3 && UnityEngine.Object.SearchCount == 1,
     "The fallback search must be cached while scrolling.");
+var replacementScrollRect = new UnityEngine.UI.ScrollRect();
+scrollRect.gameObject.activeInHierarchy = false;
+UnityEngine.Object.Objects = new object[] { replacementScrollRect };
+scrollingPad.leftStick.value = new UnityEngine.InputSystem.FakeVector();
+for (int i = 0; i < 6; i++)
+    scroller.Tick(true, 0.1f);
+Check(UnityEngine.Object.SearchCount == 1, "Idle frames must not search for phone lists.");
+scrollingPad.leftStick.value = new UnityEngine.InputSystem.FakeVector { y = 1 };
+scroller.Tick(true, 0.016f);
+Check(UnityEngine.Object.SearchCount == 2 && replacementScrollRect.Writes == 1,
+    "Scrolling after an idle UI change must refresh the expired fallback list immediately.");
 scroller.Tick(false, 0.016f);
 scroller.Tick(true, 0.016f);
-Check(UnityEngine.Object.SearchCount == 2, "Re-enabling phone scrolling must refresh the fallback list.");
+Check(UnityEngine.Object.SearchCount == 3, "Re-enabling phone scrolling must refresh the fallback list.");
 UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;
 Console.WriteLine("Controller phone scroller checks passed.");

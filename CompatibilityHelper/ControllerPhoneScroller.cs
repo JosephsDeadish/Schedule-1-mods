@@ -35,6 +35,8 @@ internal sealed class ControllerPhoneScroller
 
         try
         {
+            float elapsed = float.IsFinite(deltaTime) ? Math.Clamp(deltaTime, 0, 0.1f) : 0f;
+            rescanTimer -= elapsed;
             object? gamepad = currentGamepad.Value?.GetValue(null);
             if (gamepad == null)
                 return;
@@ -43,8 +45,6 @@ internal sealed class ControllerPhoneScroller
             if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
                 return;
 
-            float elapsed = float.IsFinite(deltaTime) ? Math.Clamp(deltaTime, 0, 0.1f) : 0f;
-            rescanTimer -= elapsed;
             object? target = FindSelectedPhoneScrollRect();
             if (target == null)
             {
