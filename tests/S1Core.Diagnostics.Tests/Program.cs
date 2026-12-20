@@ -282,6 +282,9 @@ Il2CppInterop.Runtime.Il2CppType.ThrowOnConvert = false;
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeMissingApiVehicle())
     == "FakeMissingApiVehicle; attached components: (unavailable: component enumeration API not found)",
     "Missing component enumeration methods must be reported.");
+Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeNativeTypeVehicle())
+    == "FakeNativeTypeVehicle; attached components: Game.NativeVehicle, FakeBrokenNativeTypeComponent",
+    "Diagnostics must prefer native component type names and fall back when native lookup fails.");
 Console.WriteLine("Vehicle Awake diagnostic formatting checks passed.");
 
 sealed class FakeControllerActionReference(FakeControllerAction action)
@@ -361,4 +364,32 @@ sealed class FakeIl2CppVehicleGameObject
 sealed class FakeMissingApiVehicle
 {
     public object gameObject { get; } = new();
+}
+
+sealed class FakeNativeTypeVehicle
+{
+    public FakeNativeTypeVehicleGameObject gameObject { get; } = new();
+}
+
+sealed class FakeNativeTypeVehicleGameObject
+{
+    public UnityEngine.Component[] GetComponents(Type type) => new UnityEngine.Component[]
+    {
+        new FakeNativeTypeComponent(), new FakeBrokenNativeTypeComponent()
+    };
+}
+
+sealed class FakeNativeTypeComponent : UnityEngine.Component
+{
+    public object GetIl2CppType() => new FakeNativeType();
+}
+
+sealed class FakeNativeType
+{
+    public string FullName => "Game.NativeVehicle";
+}
+
+sealed class FakeBrokenNativeTypeComponent : UnityEngine.Component
+{
+    public object GetIl2CppType() => throw new InvalidOperationException();
 }
