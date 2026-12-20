@@ -42,6 +42,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private int[] collectionBaseline = new int[3];
     private bool wasMonitoring;
     private int sampledThreshold;
+    private long reportedDroppedStallRecords;
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
     private OnFootBodyViewController? onFootBodyView;
@@ -183,12 +184,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
 
         UpdateMainThreadStallWatchdog();
-
-        if (!onUpdateProfiler.Begin(profileOnUpdate.Value, out long startedAt))
-        {
-            UpdateCore();
-            return;
-        }
+        mainThreadStallWatchdog?.SetActivity("S1CORE.OnUpdate");
+        bool profileThisUpdate = onUpdateProfiler.Begin(profileOnUpdate.Value, out long startedAt);
 
         try
         {
@@ -196,12 +193,15 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         finally
         {
-            onUpdateProfiler.End(startedAt);
+            if (profileThisUpdate)
+                onUpdateProfiler.End(startedAt);
+            mainThreadStallWatchdog?.SetActivity("outside S1CORE update");
         }
     }
 
     private void UpdateCore()
     {
+        mainThreadStallWatchdog?.SetActivity("S1CORE vehicle diagnostics");
         TryEnableVehicleDiagnostics();
         if (onFootFirstPersonBodyView.Value
             && !OnFootBodyViewVehicleHandoff.TryInstall(
@@ -210,11 +210,13 @@ public sealed class CompatibilityHelperMod : MelonMod
                 onFootHandoffLogger!))
             onFootFirstPersonBodyView.Value = false;
 
+        mainThreadStallWatchdog?.SetActivity("S1CORE on-foot body view");
         onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
 
         float deltaTime = GetFrameTimeSafely();
+        mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
             phoneScroller?.Tick(controllerPhoneScrolling.Value, deltaTime);
@@ -230,6 +232,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
         bool capIsEnabled = capEnabled.Value;
         int targetFrameRate = Math.Clamp(frameRate.Value, 30, 240);
+        mainThreadStallWatchdog?.SetActivity("S1CORE frame-rate and VSync controls");
         try
         {
             frameRateCap?.Update(capIsEnabled, targetFrameRate);
@@ -277,6 +280,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
 
         int threshold = Math.Clamp(frameSpikeThreshold.Value, 16, 1000);
+        mainThreadStallWatchdog?.SetActivity("S1CORE frame statistics");
         if (!wasMonitoring || threshold != sampledThreshold)
         {
             ResetPerformanceSummary();
@@ -307,7 +311,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
         int threshold = Math.Clamp(mainThreadStallThresholdMs.Value, 250, 5000);
         if (mainThreadStallWatchdog == null
-            || mainThreadStallWatchdog.ThresholdMilliseconds != threshold)
+            || mainThreadStallWatchdog.AlertThresholdMilliseconds != threshold)
         {
             mainThreadStallWatchdog?.Dispose();
             try
@@ -326,10 +330,23 @@ public sealed class CompatibilityHelperMod : MelonMod
             }
         }
 
-        if (mainThreadStallWatchdog.TryTakeStall(out double elapsedMilliseconds))
-            LoggerInstance.Warning($"Main-thread stall detected: no S1CORE Update heartbeat for at least {threshold} ms; elapsed interval observed after recovery was {elapsedMilliseconds:F0} ms. The watchdog used no Unity/game APIs and cannot identify the cause.");
-
         mainThreadStallWatchdog.Pulse();
+        while (mainThreadStallWatchdog.TryReadNextRecord(out MainThreadStallRecord stall))
+        {
+            double elapsedMilliseconds = MainThreadStallWatchdog.DurationMilliseconds(
+                stall, System.Diagnostics.Stopwatch.Frequency);
+            if (elapsedMilliseconds < threshold)
+                continue;
+
+            LoggerInstance.Warning($"Main-thread stall recovered: began at monotonic tick {stall.StartedAtTicks}, recovered at {stall.RecoveredAtTicks}, duration {elapsedMilliseconds:F0} ms; thresholds reached: {stall.ThresholdsReached}; last known S1CORE activity: {stall.LastKnownActivity}. Detected by a managed worker without Unity/game API access. This is correlated activity, not root-cause attribution; GPU stalls, frame limiting, loading and intentional pauses are not distinguished.");
+        }
+
+        long droppedRecords = mainThreadStallWatchdog.DroppedRecords;
+        if (droppedRecords > reportedDroppedStallRecords)
+        {
+            LoggerInstance.Warning($"Main-thread stall diagnostic buffer overwrote {droppedRecords - reportedDroppedStallRecords} older records before they could be reported.");
+            reportedDroppedStallRecords = droppedRecords;
+        }
     }
 
     private float GetFrameTimeSafely()
