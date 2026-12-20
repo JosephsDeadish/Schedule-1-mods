@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace CompatibilityHelper;
@@ -31,8 +32,24 @@ internal readonly record struct OnFootBodyViewGates(
         && !CameraTransformOverridden;
 }
 
-internal sealed class OnFootBodyViewBinding
+internal class OnFootBodyViewBinding
 {
+    private readonly Func<bool>? getMeshesVisible;
+    private readonly Action<bool>? setMeshesVisible;
+    private readonly Func<bool>? getHeadDisabled;
+    private readonly Action<bool>? setHeadDisabled;
+    private readonly Func<object?>? captureVisibilityMarker;
+    private readonly Func<object?, bool>? isVisibilityMarkerCurrent;
+
+    protected OnFootBodyViewBinding(object ownerKey, int playerKey, bool eligible, bool canAcquire, bool vehicleStateActive)
+    {
+        OwnerKey = ownerKey;
+        PlayerKey = playerKey;
+        Eligible = eligible;
+        CanAcquire = canAcquire;
+        VehicleStateActive = vehicleStateActive;
+    }
+
     internal OnFootBodyViewBinding(
         object ownerKey,
         int playerKey,
@@ -45,18 +62,14 @@ internal sealed class OnFootBodyViewBinding
         Action<bool> setHeadDisabled,
         Func<object?> captureVisibilityMarker,
         Func<object?, bool> isVisibilityMarkerCurrent)
+        : this(ownerKey, playerKey, eligible, canAcquire, vehicleStateActive)
     {
-        OwnerKey = ownerKey;
-        PlayerKey = playerKey;
-        Eligible = eligible;
-        CanAcquire = canAcquire;
-        VehicleStateActive = vehicleStateActive;
-        GetMeshesVisible = getMeshesVisible;
-        SetMeshesVisible = setMeshesVisible;
-        GetHeadDisabled = getHeadDisabled;
-        SetHeadDisabled = setHeadDisabled;
-        CaptureVisibilityMarker = captureVisibilityMarker;
-        IsVisibilityMarkerCurrent = isVisibilityMarkerCurrent;
+        this.getMeshesVisible = getMeshesVisible;
+        this.setMeshesVisible = setMeshesVisible;
+        this.getHeadDisabled = getHeadDisabled;
+        this.setHeadDisabled = setHeadDisabled;
+        this.captureVisibilityMarker = captureVisibilityMarker;
+        this.isVisibilityMarkerCurrent = isVisibilityMarkerCurrent;
     }
 
     internal object OwnerKey { get; }
@@ -64,12 +77,12 @@ internal sealed class OnFootBodyViewBinding
     internal bool Eligible { get; }
     internal bool CanAcquire { get; }
     internal bool VehicleStateActive { get; }
-    internal Func<bool> GetMeshesVisible { get; }
-    internal Action<bool> SetMeshesVisible { get; }
-    internal Func<bool> GetHeadDisabled { get; }
-    internal Action<bool> SetHeadDisabled { get; }
-    internal Func<object?> CaptureVisibilityMarker { get; }
-    internal Func<object?, bool> IsVisibilityMarkerCurrent { get; }
+    internal virtual bool GetMeshesVisible() => getMeshesVisible!();
+    internal virtual void SetMeshesVisible(bool value) => setMeshesVisible!(value);
+    internal virtual bool GetHeadDisabled() => getHeadDisabled!();
+    internal virtual void SetHeadDisabled(bool value) => setHeadDisabled!(value);
+    internal virtual object? CaptureVisibilityMarker() => captureVisibilityMarker!();
+    internal virtual bool IsVisibilityMarkerCurrent(object? marker) => isVisibilityMarkerCurrent!(marker);
 }
 
 internal sealed class OnFootBodyViewController
@@ -307,12 +320,20 @@ internal static class OnFootBodyViewRuntime
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private const BindingFlags StaticMembers =
         BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
+    private static readonly string[] PlayerTypeNames =
+        { "Il2CppScheduleOne.PlayerScripts.Player", "ScheduleOne.PlayerScripts.Player" };
+    private static readonly string[] CameraTypeNames =
+        { "Il2CppScheduleOne.PlayerScripts.PlayerCamera", "ScheduleOne.PlayerScripts.PlayerCamera" };
+    private static readonly string[] TransformTypeNames =
+        { "Il2CppUnityEngine.Transform", "UnityEngine.Transform" };
+    private static readonly ConcurrentDictionary<string[], Type> GameTypes = new(new TypeNamesComparer());
+    private static readonly ConcurrentDictionary<(Type Type, string Name, bool IsStatic), MemberAccessor> Members = new();
+    private static readonly ConcurrentDictionary<(Type Type, string Name, Type? Parameter), MethodInfo> Methods = new();
+    private static readonly ConcurrentDictionary<(Type Avatar, Type Transform), ChildrenMethod> ChildrenMethods = new();
 
     internal static OnFootBodyViewBinding? Capture()
     {
-        Type playerType = FindGameType(
-            "Il2CppScheduleOne.PlayerScripts.Player",
-            "ScheduleOne.PlayerScripts.Player");
+        Type playerType = FindGameType(PlayerTypeNames);
         object? player = ReadMember(playerType, null, "Local", isStatic: true);
         if (player == null)
             return null;
@@ -324,9 +345,7 @@ internal static class OnFootBodyViewRuntime
         if (effects == null)
             return null;
 
-        Type cameraType = FindGameType(
-            "Il2CppScheduleOne.PlayerScripts.PlayerCamera",
-            "ScheduleOne.PlayerScripts.PlayerCamera");
+        Type cameraType = FindGameType(CameraTypeNames);
         object? camera = ReadMember(cameraType, null, "Instance", isStatic: true);
         if (camera == null)
             return null;
@@ -355,27 +374,25 @@ internal static class OnFootBodyViewRuntime
         int effectsId = GetInstanceId(effects);
         int cameraId = GetInstanceId(camera);
 
-        return new OnFootBodyViewBinding(
+        return new RuntimeBinding(
             new OwnerKey(playerId, avatarId, effectsId, cameraId),
             playerId,
             gates.IsEligible,
             !currentVisibility && !currentHeadDisabled,
             gates.VehicleStateActive,
-            () => ReadBool(player, "ThirdPersonMeshesVisibleToLocalPlayer"),
-            visible => setMeshesVisibility.Invoke(player, new object[] { visible }),
-            () => ReadBool(effects, "DisableHead"),
-            disabled => WriteMember(headDisabled, effects, disabled),
-            () => CaptureAvatarLayers(avatar),
-            marker => IsAvatarLayersCurrent(avatar, marker));
+            player, avatar, effects, setMeshesVisibility, headDisabled);
     }
 
     internal static Type FindGameType(params string[] names)
     {
+        if (GameTypes.TryGetValue(names, out Type? cached))
+            return cached;
+
         foreach (string name in names)
         {
             Type? type = Type.GetType(name, throwOnError: false);
             if (type != null)
-                return type;
+                return GameTypes.GetOrAdd((string[])names.Clone(), type);
         }
 
         foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
@@ -384,7 +401,7 @@ internal static class OnFootBodyViewRuntime
             {
                 Type? type = assembly.GetType(name, throwOnError: false);
                 if (type != null)
-                    return type;
+                    return GameTypes.GetOrAdd((string[])names.Clone(), type);
             }
         }
 
@@ -409,6 +426,11 @@ internal static class OnFootBodyViewRuntime
 
     private static MemberAccessor FindMember(Type type, string name, bool isStatic)
     {
+        return Members.GetOrAdd((type, name, isStatic), key => ResolveMember(key.Type, key.Name, key.IsStatic));
+    }
+
+    private static MemberAccessor ResolveMember(Type type, string name, bool isStatic)
+    {
         BindingFlags flags = isStatic ? StaticMembers : InstanceMembers;
         PropertyInfo? property = type.GetProperty(name, flags);
         if (property != null && (isStatic ? property.GetMethod?.IsStatic == true : property.GetMethod?.IsStatic != true))
@@ -421,8 +443,15 @@ internal static class OnFootBodyViewRuntime
         throw new MissingMemberException(type.FullName, name);
     }
 
-    private static MethodInfo FindInstanceMethod(Type type, string name, params Type[] parameterTypes)
+    private static MethodInfo FindInstanceMethod(Type type, string name, Type? parameterType = null)
     {
+        return Methods.GetOrAdd((type, name, parameterType), key =>
+            ResolveInstanceMethod(key.Type, key.Name, key.Parameter));
+    }
+
+    private static MethodInfo ResolveInstanceMethod(Type type, string name, Type? parameterType)
+    {
+        Type[] parameterTypes = parameterType == null ? Type.EmptyTypes : new[] { parameterType };
         MethodInfo? method = type.GetMethod(name, InstanceMembers, null, parameterTypes, null);
         return method is { IsStatic: false }
             ? method
@@ -463,25 +492,11 @@ internal static class OnFootBodyViewRuntime
 
     private static object CaptureAvatarLayers(object avatar)
     {
-        Type transformType = FindGameType("Il2CppUnityEngine.Transform", "UnityEngine.Transform");
-        MethodInfo? getChildren = avatar.GetType().GetMethod(
-            "GetComponentsInChildren", InstanceMembers, null, new[] { typeof(Type), typeof(bool) }, null);
-        object? result;
-        if (getChildren != null)
-        {
-            result = getChildren.Invoke(avatar, new object[] { transformType, true });
-        }
-        else
-        {
-            MethodInfo? generic = avatar.GetType().GetMethods(InstanceMembers)
-                .FirstOrDefault(method => method.Name == "GetComponentsInChildren"
-                    && method.IsGenericMethodDefinition
-                    && method.GetParameters() is { Length: 1 } parameters
-                    && parameters[0].ParameterType == typeof(bool));
-            if (generic == null)
-                throw new MissingMethodException(avatar.GetType().FullName, "GetComponentsInChildren");
-            result = generic.MakeGenericMethod(transformType).Invoke(avatar, new object[] { true });
-        }
+        Type transformType = FindGameType(TransformTypeNames);
+        ChildrenMethod getChildren = ChildrenMethods.GetOrAdd((avatar.GetType(), transformType),
+            key => ResolveChildrenMethod(key.Avatar, key.Transform));
+        object? result = getChildren.Method.Invoke(avatar,
+            getChildren.IsTyped ? new object[] { transformType, true } : new object[] { true });
 
         if (result is not IEnumerable transforms)
             throw new InvalidCastException("Avatar child transforms could not be enumerated.");
@@ -506,6 +521,23 @@ internal static class OnFootBodyViewRuntime
         return layers;
     }
 
+    private static ChildrenMethod ResolveChildrenMethod(Type avatarType, Type transformType)
+    {
+        MethodInfo? getChildren = avatarType.GetMethod(
+            "GetComponentsInChildren", InstanceMembers, null, new[] { typeof(Type), typeof(bool) }, null);
+        if (getChildren != null)
+            return new ChildrenMethod(getChildren, true);
+
+        MethodInfo? generic = avatarType.GetMethods(InstanceMembers)
+                .FirstOrDefault(method => method.Name == "GetComponentsInChildren"
+                    && method.IsGenericMethodDefinition
+                    && method.GetParameters() is { Length: 1 } parameters
+                    && parameters[0].ParameterType == typeof(bool));
+        if (generic == null)
+            throw new MissingMethodException(avatarType.FullName, "GetComponentsInChildren");
+        return new ChildrenMethod(generic.MakeGenericMethod(transformType), false);
+    }
+
     private static bool IsAvatarLayersCurrent(object avatar, object? marker)
     {
         if (marker is not Dictionary<int, int> expected)
@@ -517,6 +549,49 @@ internal static class OnFootBodyViewRuntime
     }
 
     private readonly record struct OwnerKey(int PlayerId, int AvatarId, int EffectsId, int CameraId);
+
+    private readonly record struct ChildrenMethod(MethodInfo Method, bool IsTyped);
+
+    private sealed class RuntimeBinding : OnFootBodyViewBinding
+    {
+        private readonly object player;
+        private readonly object avatar;
+        private readonly object effects;
+        private readonly MethodInfo setMeshesVisibility;
+        private readonly MemberAccessor headDisabled;
+
+        internal RuntimeBinding(object ownerKey, int playerKey, bool eligible, bool canAcquire, bool vehicleStateActive,
+            object player, object avatar, object effects, MethodInfo setMeshesVisibility, MemberAccessor headDisabled)
+            : base(ownerKey, playerKey, eligible, canAcquire, vehicleStateActive)
+        {
+            this.player = player;
+            this.avatar = avatar;
+            this.effects = effects;
+            this.setMeshesVisibility = setMeshesVisibility;
+            this.headDisabled = headDisabled;
+        }
+
+        internal override bool GetMeshesVisible() => ReadBool(player, "ThirdPersonMeshesVisibleToLocalPlayer");
+        internal override void SetMeshesVisible(bool value) => setMeshesVisibility.Invoke(player, new object[] { value });
+        internal override bool GetHeadDisabled() => ReadBool(effects, "DisableHead");
+        internal override void SetHeadDisabled(bool value) => WriteMember(headDisabled, effects, value);
+        internal override object CaptureVisibilityMarker() => CaptureAvatarLayers(avatar);
+        internal override bool IsVisibilityMarkerCurrent(object? marker) => IsAvatarLayersCurrent(avatar, marker);
+    }
+
+    private sealed class TypeNamesComparer : IEqualityComparer<string[]>
+    {
+        public bool Equals(string[]? x, string[]? y) =>
+            ReferenceEquals(x, y) || (x != null && y != null && x.SequenceEqual(y, StringComparer.Ordinal));
+
+        public int GetHashCode(string[] names)
+        {
+            var hash = new HashCode();
+            foreach (string name in names)
+                hash.Add(name, StringComparer.Ordinal);
+            return hash.ToHashCode();
+        }
+    }
 
     private sealed class MemberAccessor
     {

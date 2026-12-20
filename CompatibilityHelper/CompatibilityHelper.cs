@@ -40,6 +40,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
     private OnFootBodyViewController? onFootBodyView;
+    private Action<int?>? beforeVehicleEntry;
+    private Action<string>? onFootHandoffLogger;
 
     public override void OnInitializeMelon()
     {
@@ -69,6 +71,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message));
+        beforeVehicleEntry = playerKey => onFootBodyView?.BeforeVehicleEntry(playerKey);
+        onFootHandoffLogger = message => LoggerInstance.Warning(message);
         TryEnableVehicleDiagnostics();
 
         try
@@ -166,8 +170,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (onFootFirstPersonBodyView.Value
             && !OnFootBodyViewVehicleHandoff.TryInstall(
                 HarmonyInstance,
-                playerKey => onFootBodyView?.BeforeVehicleEntry(playerKey),
-                message => LoggerInstance.Warning(message)))
+                beforeVehicleEntry!,
+                onFootHandoffLogger!))
             onFootFirstPersonBodyView.Value = false;
 
         onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Threading;
 
 namespace CompatibilityHelper;
 
@@ -7,10 +8,11 @@ public static class ControllerCompatibility
 {
     private const string InputSystemAssemblyName = "Unity.InputSystem";
     private static readonly ConcurrentDictionary<Type, ActionAccessors> ActionAccessorsByType = new();
-    private static readonly Lazy<PropertyInfo?> CurrentGamepadProperty = new(FindCurrentGamepadProperty);
-    private static readonly Lazy<Type?> GamepadType = new(() =>
+    private static readonly AssemblyAwareCache<PropertyInfo> CurrentGamepadProperty = new(FindCurrentGamepadProperty);
+    private static readonly AssemblyAwareCache<Type> GamepadType = new(() =>
         FindInputSystemType("UnityEngine.InputSystem.Gamepad"));
-    private static readonly Lazy<Type?> RebindingExtensionsType = new(FindRebindingExtensionsType);
+    private static readonly AssemblyAwareCache<Type> RebindingExtensionsType = new(FindRebindingExtensionsType);
+    private static readonly ConcurrentDictionary<Type, AssemblyAwareCache<MethodInfo>> BindingExtensionsByActionType = new();
 
     public static bool IsControllerConnected
     {
@@ -121,7 +123,7 @@ public static class ControllerCompatibility
         PropertyInfo? actionProperty = ActionAccessorsByType
             .GetOrAdd(actionOrReference.GetType(), FindActionAccessors)
             .Action;
-        return actionProperty?.GetValue(actionOrReference) ?? actionOrReference;
+        return actionProperty != null ? actionProperty.GetValue(actionOrReference) : actionOrReference;
     }
 
     private static ActionAccessors FindActionAccessors(Type type)
@@ -136,6 +138,10 @@ public static class ControllerCompatibility
     }
 
     private static MethodInfo? FindBindingDisplayExtension(Type actionType)
+        => BindingExtensionsByActionType.GetOrAdd(actionType,
+            type => new AssemblyAwareCache<MethodInfo>(() => FindBindingDisplayExtensionCore(type))).Value;
+
+    private static MethodInfo? FindBindingDisplayExtensionCore(Type actionType)
     {
         Type? extensions = RebindingExtensionsType.Value;
         return extensions?.GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -181,4 +187,41 @@ public static class ControllerCompatibility
         MethodInfo? WasPressedThisFrame,
         PropertyInfo? ActiveControl,
         MethodInfo? GetBindingDisplayString);
+}
+
+internal sealed class AssemblyAwareCache<T> where T : class
+{
+    private static int assemblyGeneration;
+    private readonly Func<T?> factory;
+    private readonly object sync = new();
+    private T? value;
+    private int searchedGeneration = -1;
+
+    static AssemblyAwareCache()
+    {
+        AppDomain.CurrentDomain.AssemblyLoad += (_, _) => Interlocked.Increment(ref assemblyGeneration);
+    }
+
+    internal AssemblyAwareCache(Func<T?> factory) => this.factory = factory;
+
+    internal T? Value
+    {
+        get
+        {
+            lock (sync)
+            {
+                if (value != null)
+                    return value;
+
+                int generation = Volatile.Read(ref assemblyGeneration);
+                if (searchedGeneration != generation)
+                {
+                    value = factory();
+                    searchedGeneration = generation;
+                }
+
+                return value;
+            }
+        }
+    }
 }

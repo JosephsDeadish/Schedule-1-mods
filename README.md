@@ -68,8 +68,10 @@ reject presses whose active control is not on a gamepad, and
 `GetBindingDisplayStringForCurrentInput(actionReference)` to choose the
 `Gamepad` or `Keyboard&Mouse` binding based on device detection. These helpers
 accept a Unity Input System action or action reference; binding display
-respects the action's current binding overrides. Integrating mods must still
-connect the action to their own behavior and refresh displayed prompts when
+respects the action's current binding overrides. A reference with no action
+returns false or null, and Input System discovery retries after assemblies load.
+Integrating mods must still connect the action to their own behavior and
+refresh displayed prompts when
 their UI or bindings change. This API cannot rewrite unrelated mods'
 keyboard-only input handling. S1CORE's built-in phone scroller operates only
 on an active phone
