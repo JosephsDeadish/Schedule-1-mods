@@ -29,3 +29,11 @@ Check(stats.LowFps(0.01) == null && stats.LowFps(0.001) == null, "Insufficient s
 stats.Add(20, 100);
 Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample requirements failed.");
 Console.WriteLine("Frame statistics checks passed.");
+
+string patchDescription = PatchSnapshotFormatting.Format("transpiler", "mod.id", typeof(string).GetMethod(nameof(string.ToString), Type.EmptyTypes), 400, 2, new[] { "other.mod" }, Array.Empty<string>());
+Check(patchDescription.Contains("transpiler | owner: mod.id"), "Patch category and owner must be reported.");
+Check(patchDescription.Contains("System.String") && patchDescription.Contains("priority: 400 | index: 2"), "Patch identity and ordering metadata must be reported.");
+Check(patchDescription.Contains("before: other.mod | after: -"), "Patch ordering constraints must be reported.");
+string unknownPatch = PatchSnapshotFormatting.Format("prefix", null, null, 0, 0, null, null);
+Check(unknownPatch.Contains("owner: (unknown) | patch: (unknown)") && unknownPatch.Contains("before: - | after: -"), "Missing patch metadata must be handled.");
+Console.WriteLine("Patch snapshot formatting checks passed.");

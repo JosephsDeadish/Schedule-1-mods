@@ -62,6 +62,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
         Settings.button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
+        Settings.button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
     }
 
     public override void OnUpdate()
@@ -215,6 +216,52 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
 
         LoggerInstance.Msg($"Duplicate Harmony scan complete: {duplicates} repeated registrations. Repeats may be intentional; no patches were changed.");
+    }
+
+    private void LogPatchSnapshot()
+    {
+        LoggerInstance.Msg("Harmony patch snapshot: current registrations only; a listed patch is not necessarily faulty. No patches are changed.");
+        int targets = 0;
+        int errors = 0;
+        try
+        {
+            foreach (var target in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
+            {
+                try
+                {
+                    var patches = HarmonyLib.Harmony.GetPatchInfo(target);
+                    if (patches == null)
+                        continue;
+
+                    targets++;
+                    LoggerInstance.Msg($"  Target: {target.DeclaringType?.FullName}.{target} | assembly: {target.DeclaringType?.Assembly.GetName().Name ?? "(unknown)"}");
+                    LogSnapshotPatches("prefix", patches.Prefixes);
+                    LogSnapshotPatches("postfix", patches.Postfixes);
+                    LogSnapshotPatches("transpiler", patches.Transpilers);
+                    LogSnapshotPatches("finalizer", patches.Finalizers);
+                    LogSnapshotPatches("IL manipulator", patches.ILManipulators);
+                }
+                catch (Exception ex)
+                {
+                    errors++;
+                    LoggerInstance.Warning($"Could not inspect a Harmony target: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+            LoggerInstance.Msg($"Harmony patch snapshot complete: {targets} targets, {errors} inspection errors. Registrations may change during capture; non-Harmony detours are not included.");
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"Harmony patch snapshot incomplete: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void LogSnapshotPatches(string category, IEnumerable<HarmonyLib.Patch> patches)
+    {
+        foreach (var patch in patches)
+        {
+            var method = patch.PatchMethod;
+            LoggerInstance.Msg(PatchSnapshotFormatting.Format(category, patch.owner, method, patch.priority, patch.index, patch.before, patch.after));
+        }
     }
 
     private int LogDuplicates(System.Reflection.MethodBase target, string category, IEnumerable<HarmonyLib.Patch> patches)

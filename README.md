@@ -23,6 +23,10 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - A manual scan for repeated Harmony registrations of the same patch method,
   owner, patch category, and target. Repetitions may be intentional; S1CORE
   reports them without removing patches.
+- A manual Harmony patch snapshot. It logs registered prefixes, postfixes,
+  transpilers, finalizers, and IL manipulators with owner IDs, assemblies,
+  priority, registration index, and declared before/after constraints. This
+  is diagnostic information, not a diagnosis or the final execution order.
 - Optional scene-initialization timing, off by default. It records the elapsed
   time between MelonLoader's scene-loaded and scene-initialized callbacks.
   This is not a measurement of process startup, asset loading, or total scene
@@ -56,9 +60,10 @@ When upgrading from Compatibility Helper, remove the old
 retained in the `[CompatibilityHelper]` category.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
-targets or duplicate registrations, or **Report** beside **Log loaded mods
-and plugins** to list loaded mods. Mods that failed to load are not included;
-check the loader log for them.
+targets or duplicate registrations, **Snapshot** to log Harmony targets,
+or **Report** beside **Log loaded mods and plugins** to list
+loaded mods. Mods that failed to load are not included; check the loader log
+for them.
 To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report**. Optionally enable **Log scene init
@@ -101,6 +106,41 @@ At runtime the helper resolves Unity's generated `Application` and `Time` APIs
 from the game installation. If they cannot be found, FPS control or frame
 monitoring is unavailable and a warning is written to the log; the patch scan
 remains available.
+
+### Investigating shutdown patch errors
+
+The reported `HarmonyException: IL Compile Error` with
+`InvalidProgramException` occurred while MelonLoader was unregistering and
+unpatching during shutdown. The excerpt does not identify the original target,
+patch, or responsible mod. Messages from Polyfill immediately before the error
+do not establish that Polyfill caused it.
+
+To gather evidence, reproduce the session, open Settings > Mods > S1CORE, and
+run **Log loaded mods and plugins**, **Log overlapping Harmony patches**,
+**Log duplicate Harmony patches**, and **Log all Harmony patches**
+before quitting. Then quit normally and save the complete
+`MelonLoader/Latest.log` before starting the game again. The snapshot can be
+large and reflects a non-atomic snapshot of current registrations: it does not
+capture later changes or non-Harmony detours, and it does not identify the
+patch that failed. Remove personal information from the log before sharing it.
+
+The supplied excerpt also reports a Side Hustle profile warning about an
+unresolved `DooDesch-Personnel` dependency, even though Personify installation
+was then reported as successful. Check the selected profile's dependencies and
+the mods' instructions before restarting; this warning does not establish
+whether Personnel is available in that specific profile. The full log lists
+Personnel 2.9.8 in the running session, which does not establish that the new
+profile contains it. The Sideload `languagechange` warnings say those page
+event handlers will not run in that engine; they do not, by themselves,
+establish the cause of the Harmony shutdown error.
+
+The full log in issue #2 also records failed `Customer.ProcessHandover` patch
+attempts for Custom Brands, Brand It, and Drug Pack, plus a
+`LandVehicle.Awake` null reference during a period when Rain's Car Mod was
+re-registering assets. Timing alone does not prove which mod caused that
+exception. Polyfill already reports and attempts compatibility repairs in that
+session; S1CORE does not replace them. Investigate these independently with
+specific versions and minimal reproductions before applying any fix.
 
 ## Work still needed
 
