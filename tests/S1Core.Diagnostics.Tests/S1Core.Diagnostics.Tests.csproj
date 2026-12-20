@@ -14,7 +14,6 @@
     <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerPhoneScroller.cs" Link="ControllerPhoneScroller.cs" />
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
-    <Compile Include="../../CompatibilityHelper/OptionalPreferenceBridge.cs" Link="OptionalPreferenceBridge.cs" />
     <Compile Include="../../CompatibilityHelper/PatchSnapshotFormatting.cs" Link="PatchSnapshotFormatting.cs" />
     <Compile Include="../../CompatibilityHelper/PreferenceMigration.cs" Link="PreferenceMigration.cs" />
     <Compile Include="../../CompatibilityHelper/SettingsMenuIntegration.cs" Link="SettingsMenuIntegration.cs" />

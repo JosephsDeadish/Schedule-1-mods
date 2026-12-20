@@ -19,21 +19,16 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
-    private MelonPreferences_Entry<bool> startInFirstPerson = null!;
     private bool runtimeInitialized;
     private bool vehicleDiagnosticAttempted;
     private bool frameTimeWarningLogged;
     private bool frameRateWarningLogged;
     private bool controllerWarningLogged;
-    private bool firstPersonWarningLogged;
-    private bool? lastFirstPersonRequested;
-    private float firstPersonRetryTimer;
     private bool? lastLoggedCapEnabled;
     private int lastLoggedFrameRate;
     private Func<int>? getFrameRate;
     private Action<int>? setFrameRate;
     private FrameRateCapController? frameRateCap;
-    private OptionalPreferenceBridge? firstPersonBridge;
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
     private int[] collectionBaseline = new int[3];
@@ -47,8 +42,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
-        bool hasFirstPersonPreference = preferences.GetEntry<bool>("StartVehiclesInFirstPerson") != null;
-        bool initialFirstPersonValue = FindChassisFirstPersonPreference()?.Value ?? false;
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
             "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
@@ -63,18 +56,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or left stick.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
-        startInFirstPerson = preferences.CreateEntry("StartVehiclesInFirstPerson", initialFirstPersonValue,
-            "Start vehicles in first person", "Mirrors Chassis's StartInFirstPerson preference when Chassis is installed.");
-        firstPersonBridge = new OptionalPreferenceBridge(
-            () => FindChassisFirstPersonPreference()?.Value,
-            value =>
-            {
-                MelonPreferences_Entry<bool>? entry = FindChassisFirstPersonPreference();
-                if (entry != null)
-                    entry.Value = value;
-            },
-            hasFirstPersonPreference,
-            startInFirstPerson.Value);
         runtimeInitialized = true;
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         TryEnableVehicleDiagnostics();
@@ -138,7 +119,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
-        SettingsMenuIntegration.Toggle(ModName, "Start vehicles in first person", startInFirstPerson);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
@@ -168,30 +148,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             {
                 controllerWarningLogged = true;
                 LoggerInstance.Warning($"Controller phone scrolling stopped after an update error: {ex.GetType().Name}: {ex.Message}");
-            }
-        }
-
-        bool firstPersonRequested = startInFirstPerson.Value;
-        firstPersonRetryTimer -= Math.Clamp(deltaTime, 0, 0.1f);
-        if (firstPersonBridge != null
-            && (lastFirstPersonRequested != firstPersonRequested || firstPersonRetryTimer <= 0))
-        {
-            firstPersonRetryTimer = 2f;
-            lastFirstPersonRequested = firstPersonRequested;
-            try
-            {
-                bool? initialValue = firstPersonBridge.Synchronize(firstPersonRequested);
-                if (initialValue.HasValue)
-                    startInFirstPerson.Value = initialValue.Value;
-            }
-            catch (Exception ex)
-            {
-                firstPersonBridge = null;
-                if (!firstPersonWarningLogged)
-                {
-                    firstPersonWarningLogged = true;
-                    LoggerInstance.Warning($"Chassis first-person preference integration unavailable: {ex.GetType().Name}: {ex.Message}");
-                }
             }
         }
 
@@ -270,11 +226,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             return 1f / 60f;
         }
     }
-
-    private static MelonPreferences_Entry<bool>? FindChassisFirstPersonPreference()
-        => MelonPreferences.Categories
-            .FirstOrDefault(category => string.Equals(category.Identifier, "Chassis", StringComparison.Ordinal))
-            ?.GetEntry<bool>("StartInFirstPerson");
 
     private void TryEnableVehicleDiagnostics()
     {

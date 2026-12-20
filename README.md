@@ -40,12 +40,6 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   disabled. Other mod authors can also use the dependency-free controller
   interop API to detect a connected gamepad, poll existing Unity Input System
   actions, and retrieve binding display text for a control scheme.
-- Vehicle first-person view is provided by the optional Chassis mod, not
-  S1CORE. Chassis supports switching views while seated and starting vehicle
-  seats in first person. S1CORE's **Start vehicles in first person** setting
-  mirrors Chassis's `StartInFirstPerson` preference when Chassis is installed;
-  it does not add a camera implementation or take over Chassis's in-seat view
-  controls.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.
@@ -119,13 +113,9 @@ restarting. This opt-in Harmony finalizer logs the first failing vehicle's
 instance name and attached component types if Harmony observes the exception,
 and preserves it unchanged; it does not repair or suppress the failure. If the
 game method cannot be patched, S1CORE logs that the diagnostic was unavailable.
-With Chassis installed, press **V** while seated to switch view; set
-**Start vehicles in first person** in S1CORE settings to make vehicle seats
-start in first person. This setting updates Chassis's `StartInFirstPerson`
-preference; it is harmless when Chassis is absent and applies if Chassis is
-loaded later. Press **V** while seated to switch the current view. Chassis
-also supports assigning a controller button in its own preferences. S1CORE
-does not override Chassis' camera or controller bindings.
+S1CORE does not yet provide an on-foot first-person body view. The previous
+`StartVehiclesInFirstPerson` Chassis integration has been removed. If it
+changed your Chassis setting, adjust `[Chassis] StartInFirstPerson` separately.
 
 ### Download a test build
 
