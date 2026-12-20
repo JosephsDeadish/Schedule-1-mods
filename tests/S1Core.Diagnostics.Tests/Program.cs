@@ -180,8 +180,8 @@ Console.WriteLine("Optional settings UI binding checks passed.");
 Check(VehicleAwakeDiagnosticFormatting.Describe(null) == "(unknown instance)",
     "Missing vehicle instances must produce a safe diagnostic label.");
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeVehicleComponent())
-    == "FakeVehicleComponent ('RainVehicle(Clone)')",
-    "Vehicle diagnostics must capture the associated game-object name.");
+    == "FakeVehicleComponent ('RainVehicle(Clone)'); attached components: FakeVehicleComponentMarker, FakeVehicleCollider",
+    "Vehicle diagnostics must capture the game-object name and attached component types.");
 Console.WriteLine("Vehicle Awake diagnostic formatting checks passed.");
 
 sealed class FakeControllerActionReference(FakeControllerAction action)
@@ -217,4 +217,13 @@ sealed class FakeVehicleComponent
 sealed class FakeVehicleGameObject
 {
     public string name => "RainVehicle(Clone)";
+    public object[] GetComponents(Type type) => new object[] { new FakeVehicleComponentMarker(), new FakeVehicleCollider() };
+}
+
+sealed class FakeVehicleComponentMarker
+{
+}
+
+sealed class FakeVehicleCollider
+{
 }

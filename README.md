@@ -40,6 +40,9 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   disabled. Other mod authors can also use the dependency-free controller
   interop API to detect a connected gamepad, poll existing Unity Input System
   actions, and retrieve binding display text for a control scheme.
+- Vehicle first-person view is provided by the optional Chassis mod, not
+  S1CORE. Chassis supports switching views while seated and starting vehicle
+  seats in first person.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.
@@ -105,16 +108,19 @@ the FPS cap. While enabled, S1CORE reapplies its target if another mod changes
 Unity's `Application.targetFrameRate`; this can conflict with other frame-rate
 mods. The cap requests a target and does not guarantee that VSync or other
 runtime limits will permit it, and it does not reduce the work causing
-performance spikes or improve load times. **Controller phone scrolling** is
-enabled by default; disable it
+performance spikes or improve load times. **Controller phone scrolling** is enabled by default; disable it
 if it conflicts with another phone scrolling mod. If the Mods tab cannot be
 built, consult the log and edit the preferences file directly. For the reported
 Rain vehicle error, enable **Diagnose LandVehicle.Awake errors** before
-restarting. This opt-in Harmony finalizer logs the first failing vehicle
-instance name if Harmony observes the exception and preserves it unchanged;
-it does not repair or suppress the failure. Treat this as experimental until
-the game log confirms the extra context. If the game method cannot be patched,
-S1CORE logs that the diagnostic was unavailable.
+restarting. This opt-in Harmony finalizer logs the first failing vehicle's
+instance name and attached component types if Harmony observes the exception,
+and preserves it unchanged; it does not repair or suppress the failure. If the
+game method cannot be patched, S1CORE logs that the diagnostic was unavailable.
+With Chassis installed, press **V** while seated to switch view; set
+`[Chassis] StartInFirstPerson = true` in `UserData/MelonPreferences.cfg` to
+start vehicle seats in first person. Chassis also supports assigning a
+controller button in its own preferences. S1CORE does not override Chassis'
+camera or controller bindings.
 
 ### Download a test build
 
@@ -182,15 +188,16 @@ establish the cause of the Harmony shutdown error.
 The full log in issue #2 also records failed `Customer.ProcessHandover` patch
 attempts for Custom Brands, Brand It, and Drug Pack, plus a
 `LandVehicle.Awake` null reference during a period when Rain's Car Mod was
-re-registering assets. Specifically, Rain's Car Mod v1.1.0 logs IL2CPP
-coroutine-wrapper warnings at 06:13:21.043, then “Re-registering all assets”
-at 06:13:21.047; the null reference follows at 06:13:21.097 inside the game's
-`ScheduleOne.Vehicles.LandVehicle.Awake` user logic. Rain injects its dealer
-interface afterward. This is strong timing evidence, not a Rain call frame or
-proof of which prefab/reference is null. Polyfill is also present and reports
-other repairs in this session; S1CORE does not replace it or treat it as a
-requirement. Investigate the other patch failures independently with specific
-versions and minimal reproductions before applying any fix.
+`LandVehicle.Awake` null reference during Rain's asset re-registration. In the
+latest attached log, S1CORE was enabled before the exception and reports the
+failing instance as `supercar(Clone)` at 07:30:26.763, immediately after Rain's
+“Re-registering all assets” at 07:30:26.720. The stack is still the game's
+`ScheduleOne.Vehicles.LandVehicle.Awake` user logic; it does not identify the
+null member or prove Rain caused it. The diagnostic now also records component
+types to help establish which prefab prerequisite is missing. Polyfill is
+present and reports other repairs; S1CORE does not replace it or treat it as a
+requirement. Investigate other patch failures independently with specific
+versions and minimal reproductions before applying fixes.
 
 An earlier issue #2 log reached the `Menu` scene but reported that S1CORE
 could not load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
@@ -213,20 +220,12 @@ arbitrary custom menus navigable, add pet/interact actions to cat mods, or
 rewrite existing prompt labels; those require UI-specific or mod-specific
 adapters and in-game validation.
 
-The user identifies the `LandVehicle.Awake` error as associated with Rain's
-Car Dealership mod. The uploaded stack shows the game's native-to-managed
-`LandVehicle.Awake` trampoline, not a Rain call frame, and does not identify
-the vehicle/prefab or null member. The built-in, disabled-by-default
-**Diagnose LandVehicle.Awake errors** option adds a finalizer only when enabled;
-it attempts to log the first failing instance and returns the original
-exception unchanged. The IL2CPP trampoline may not expose it to Harmony, so
-verify that the extra line appears. This is diagnostic groundwork, not a fix.
-In the updated issue #2 log the diagnostic was enabled after the exception, so
-restart with it enabled before loading the save to capture the failing event.
-Use it to identify the affected prefab/component, then compare the same load
-with Rain disabled; implement a version- and prefab-specific compatibility fix
-only after the missing prerequisite is established. Do not suppress the
-exception or skip vehicle initialization.
+The updated issue #2 log confirms that the opt-in `LandVehicle.Awake`
+diagnostic captured `supercar(Clone)` and preserved its exception. It still
+does not identify the null member, and the log continues into gameplay rather
+than showing a fatal process crash. Compare the same vehicle load with Rain
+disabled and inspect the new component list before considering a narrow fix.
+Do not suppress the exception or skip vehicle initialization.
 
 ## Work still needed
 
