@@ -94,28 +94,6 @@ internal static class VehicleAwakeDiagnosticFormatting
                     names.Add(ReadComponentTypeName(component));
             }
 
-            private static string ReadComponentTypeName(object component)
-            {
-                try
-                {
-                    object? nativeType = component.GetType()
-                        .GetMethod("GetIl2CppType", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
-                        ?.Invoke(component, null);
-                    if (nativeType != null)
-                    {
-                        string? nativeName = ReadProperty(nativeType, "FullName") as string
-                            ?? ReadProperty(nativeType, "Name") as string;
-                        if (!string.IsNullOrEmpty(nativeName))
-                            return nativeName;
-                    }
-                }
-                catch
-                {
-                }
-
-                return component.GetType().FullName ?? component.GetType().Name;
-            }
-
             if (count == 0)
                 return "(none)";
             if (count > names.Count)
@@ -128,6 +106,30 @@ internal static class VehicleAwakeDiagnosticFormatting
                 ? invocation.InnerException : ex;
             return $"(unavailable: {failure.GetType().Name})";
         }
+    }
+
+
+
+    private static string ReadComponentTypeName(object component)
+    {
+        try
+        {
+            object? nativeType = component.GetType()
+                .GetMethod("GetIl2CppType", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
+                ?.Invoke(component, null);
+            if (nativeType != null)
+            {
+                string? nativeName = ReadProperty(nativeType, "FullName") as string
+                    ?? ReadProperty(nativeType, "Name") as string;
+                if (!string.IsNullOrEmpty(nativeName))
+                    return nativeName;
+            }
+        }
+        catch
+        {
+        }
+
+        return component.GetType().FullName ?? component.GetType().Name;
     }
 
     private static string? ReadName(object instance)
