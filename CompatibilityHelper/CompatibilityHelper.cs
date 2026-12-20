@@ -550,6 +550,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg($"Performance summary: {frameStatistics.Count} frames, {frameStatistics.Spikes} at or above {sampledThreshold} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {frameStatistics.MaxMilliseconds:F1} ms.");
         var (lowOne, lowTenth) = frameStatistics.LowFpsSummary();
         LoggerInstance.Msg($"Recent frame window: {frameStatistics.RecentCount} frames; 1% low FPS: {FormatLow(lowOne)}; 0.1% low FPS: {FormatLow(lowTenth)}.");
+        RecentFrameSummary recent = frameStatistics.GetRecentSummary();
+        LoggerInstance.Msg($"Recent hitch window (thresholds: 16.67, 50, 100, 500, 1000 ms): minor {recent.MinorStutters}, major {recent.MajorHitches}, severe {recent.SevereHitches}, freezes {recent.Freezes}, critical freezes {recent.CriticalFreezes}; P95/P99/P99.9 frame time: {FormatMilliseconds(recent.P95Milliseconds)}/{FormatMilliseconds(recent.P99Milliseconds)}/{FormatMilliseconds(recent.P999Milliseconds)}.");
+        LoggerInstance.Msg("Hitch measurements are frame intervals observed by Unity Update; a freeze is recorded only after the main thread resumes. They do not identify the cause or provide a live watchdog.");
         LoggerInstance.Msg($"Managed GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings.");
         ResetPerformanceSummary();
     }
@@ -572,6 +575,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     }
 
     private static string FormatLow(double? value) => value.HasValue ? value.Value.ToString("F1") : "insufficient samples";
+    private static string FormatMilliseconds(double? value) => value.HasValue ? $"{value.Value:F1} ms" : "insufficient samples";
 
     private void ResetPerformanceSummary()
     {

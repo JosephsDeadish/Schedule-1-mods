@@ -21,6 +21,13 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   respectively. It reports process-wide managed GC collection counts and an
   approximate managed heap size, not per-mod costs or GC pause times. Samples
   reset when monitoring stops or the spike threshold changes.
+- The same report classifies the most recent 6,000 observed frame intervals
+  into minor (16.67–<50 ms), major (50–<100 ms), severe (100–<500 ms), freeze
+  (500–<1,000 ms), and critical freeze (1,000 ms or more), and reports P95,
+  P99, and P99.9 frame times when at least 20, 100, and 1,000 samples exist.
+  These are frame intervals seen by Unity `Update`; a freeze is visible only
+  after the main thread resumes. They cannot identify its cause or serve as a
+  live watchdog.
 - Optional **Profile S1CORE OnUpdate**, off by default, reports invocation
   count and total, average, and maximum elapsed wall-clock time and managed
   bytes allocated on the current thread within S1CORE's own update callback.

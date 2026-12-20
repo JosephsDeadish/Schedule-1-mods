@@ -1,5 +1,15 @@
 namespace CompatibilityHelper;
 
+internal readonly record struct RecentFrameSummary(
+    long MinorStutters,
+    long MajorHitches,
+    long SevereHitches,
+    long Freezes,
+    long CriticalFreezes,
+    double? P95Milliseconds,
+    double? P99Milliseconds,
+    double? P999Milliseconds);
+
 internal sealed class FrameStatistics
 {
     private readonly double[] recentFrames;
@@ -19,6 +29,11 @@ internal sealed class FrameStatistics
     public double TotalMilliseconds { get; private set; }
     public double MaxMilliseconds { get; private set; }
     public int RecentCount => recentCount;
+    public long RecentMinorStutters { get; private set; }
+    public long RecentMajorHitches { get; private set; }
+    public long RecentSevereHitches { get; private set; }
+    public long RecentFreezes { get; private set; }
+    public long RecentCriticalFreezes { get; private set; }
 
     public void Add(double milliseconds, int threshold)
     {
@@ -30,6 +45,10 @@ internal sealed class FrameStatistics
             Spikes++;
         TotalMilliseconds += milliseconds;
         MaxMilliseconds = Math.Max(MaxMilliseconds, milliseconds);
+
+        if (recentCount == recentFrames.Length)
+            RemoveRecentClassification(recentFrames[next]);
+        AddRecentClassification(milliseconds);
         recentFrames[next] = milliseconds;
         next = (next + 1) % recentFrames.Length;
         recentCount = Math.Min(recentCount + 1, recentFrames.Length);
@@ -53,6 +72,57 @@ internal sealed class FrameStatistics
         double[] sorted = SortedRecentFrames();
         return (LowFpsFromSorted(sorted, recentCount, 0.01),
             recentCount >= 1000 ? LowFpsFromSorted(sorted, recentCount, 0.001) : null);
+    }
+
+    public RecentFrameSummary GetRecentSummary()
+    {
+        double[] sorted = RecentCount == 0 ? Array.Empty<double>() : SortedRecentFrames();
+        return new RecentFrameSummary(
+            RecentMinorStutters,
+            RecentMajorHitches,
+            RecentSevereHitches,
+            RecentFreezes,
+            RecentCriticalFreezes,
+            Percentile(sorted, recentCount, 0.95),
+            Percentile(sorted, recentCount, 0.99),
+            Percentile(sorted, recentCount, 0.999));
+    }
+
+    private static double? Percentile(double[] sorted, int count, double percentile)
+    {
+        if (count < Math.Ceiling(1d / (1d - percentile)))
+            return null;
+
+        int index = Math.Clamp((int)Math.Ceiling(count * percentile) - 1, 0, count - 1);
+        return sorted[index];
+    }
+
+    private void AddRecentClassification(double milliseconds)
+    {
+        if (milliseconds >= 1000)
+            RecentCriticalFreezes++;
+        else if (milliseconds >= 500)
+            RecentFreezes++;
+        else if (milliseconds >= 100)
+            RecentSevereHitches++;
+        else if (milliseconds >= 50)
+            RecentMajorHitches++;
+        else if (milliseconds >= 16.67)
+            RecentMinorStutters++;
+    }
+
+    private void RemoveRecentClassification(double milliseconds)
+    {
+        if (milliseconds >= 1000)
+            RecentCriticalFreezes--;
+        else if (milliseconds >= 500)
+            RecentFreezes--;
+        else if (milliseconds >= 100)
+            RecentSevereHitches--;
+        else if (milliseconds >= 50)
+            RecentMajorHitches--;
+        else if (milliseconds >= 16.67)
+            RecentMinorStutters--;
     }
 
     private double[] SortedRecentFrames()
@@ -80,5 +150,10 @@ internal sealed class FrameStatistics
         MaxMilliseconds = 0;
         next = 0;
         recentCount = 0;
+        RecentMinorStutters = 0;
+        RecentMajorHitches = 0;
+        RecentSevereHitches = 0;
+        RecentFreezes = 0;
+        RecentCriticalFreezes = 0;
     }
 }

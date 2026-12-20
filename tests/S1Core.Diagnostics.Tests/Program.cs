@@ -34,6 +34,7 @@ Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample r
 Check(stats.LowFpsSummary() == (50d, null), "Combined low FPS sample thresholds failed.");
 Console.WriteLine("Frame statistics checks passed.");
 FrameStatisticsScratchTests.Run();
+FrameStatisticsStallTests.Run();
 
 int targetFrameRate = 60;
 var cap = new FrameRateCapController(() => targetFrameRate, value => targetFrameRate = value);
