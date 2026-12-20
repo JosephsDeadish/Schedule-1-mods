@@ -430,6 +430,17 @@ other versions have not been tested. This integration does not add controller
 support to Inkubator's selection, painting, or other editor controls, nor does
 it change any other linked mod's bindings.
 
+### SimpleCall controller integration
+
+The optional **SimpleCall controller action** setting maps Xbox X /
+PlayStation Square to SimpleCall's public `DealerCallController.CallDealerToPlayer`
+action. It is off by default and only invokes the action when SimpleCall's
+`CallDealerButton` is active in the phone UI and the game is not in text-entry
+mode. It does not navigate the phone UI or alter the button's own behavior.
+This adapter was checked against
+[SimpleCall commit `d1f5774`](https://github.com/tiagovitorino97/SimpleCall/tree/d1f57742119339cf1c317081b48259cdda27f50a);
+other versions and in-game controller behavior have not been tested.
+
 ### Download a test build
 
 Each push, pull request update, or manual run builds a test DLL. Open this

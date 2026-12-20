@@ -406,6 +406,7 @@ ControllerCompatibilityTests.Run();
 ControllerActionRegistryTests.Run();
 FirstPersonSelfImpactGuardTests.Run();
 ChassisControllerHornTests.Run();
+SimpleCallControllerTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();

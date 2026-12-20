@@ -21,6 +21,7 @@
     <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonSelfImpactGuardMath.cs" Link="FirstPersonSelfImpactGuardMath.cs" />
     <Compile Include="../../CompatibilityHelper/ChassisControllerHornPolicy.cs" Link="ChassisControllerHornPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/SimpleCallControllerPolicy.cs" Link="SimpleCallControllerPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerInputPatternScanner.cs" Link="ControllerInputPatternScanner.cs" />
     <Compile Include="../../CompatibilityHelper/ExpansionLandmarkMarkers.cs" Link="ExpansionLandmarkMarkers.cs" />
     <Compile Include="../../CompatibilityHelper/InkubatorRotationMath.cs" Link="InkubatorRotationMath.cs" />

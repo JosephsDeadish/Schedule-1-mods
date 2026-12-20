@@ -23,6 +23,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
     private MelonPreferences_Entry<bool> controllerChassisHorn = null!;
+    private MelonPreferences_Entry<bool> controllerSimpleCall = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
     private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
@@ -96,6 +97,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
         controllerChassisHorn = CreatePreference(preferences, legacyPreferences, "ControllerChassisHorn", false,
             "Chassis controller horn", "Use the Xbox X / PlayStation Square button for a one-shot Chassis horn while driving.");
+        controllerSimpleCall = CreatePreference(preferences, legacyPreferences, "ControllerSimpleCall", false,
+            "SimpleCall controller action", "Use the Xbox X / PlayStation Square button to call the selected dealer while SimpleCall's button is active.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
@@ -248,6 +251,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         ExpansionMapMarkers.Tick();
         ChassisControllerHorn.Tick(controllerChassisHorn.Value,
+            message => LoggerInstance.Warning(message));
+        SimpleCallController.Tick(controllerSimpleCall.Value,
             message => LoggerInstance.Warning(message));
         InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
         if (controllerInkubatorRotation.Value)
