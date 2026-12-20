@@ -103,9 +103,9 @@ internal sealed class MainThreadStallWatchdog : IDisposable
         if (Volatile.Read(ref stopped) != 0)
             return;
 
-        long now = getTimestamp();
         lock (sync)
         {
+            long now = getTimestamp();
             long elapsed = now - lastHeartbeat;
             if (elapsed < 0)
                 elapsed = 0;
@@ -123,9 +123,9 @@ internal sealed class MainThreadStallWatchdog : IDisposable
         if (Volatile.Read(ref stopped) != 0)
             return;
 
-        long now = getTimestamp();
         lock (sync)
         {
+            long now = getTimestamp();
             long elapsed = now - lastHeartbeat;
             if (elapsed < 0)
                 return;

@@ -18,9 +18,18 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   MelonLoader log; reporting resets the counters. The report also includes 1%
   and 0.1% low FPS based on the average of the slowest 1% and 0.1% of the
   latest 6,000 valid frames, requiring at least 100 and 1,000 samples
-  respectively. It reports process-wide managed GC collection counts and an
-  approximate managed heap size, not per-mod costs or GC pause times. Samples
+  respectively. It reports process-wide .NET GC collection counts and an
+  approximate .NET heap size, not Unity IL2CPP GC, per-mod costs or GC pause times. Samples
   reset when monitoring stops or the spike threshold changes.
+- Optional **Monitor managed .NET memory**, off by default, captures a baseline
+  when enabled and reports .NET GC collection-count and approximate allocated-byte deltas,
+  estimated .NET heap size, and process working set and private memory in the
+  performance report. Memory changes are relative to that baseline or the
+  previous report; disabling clears it. Unavailable readings are labeled.
+  The .NET GC metrics do not measure Unity's IL2CPP heap or collector. Process
+  memory includes native and managed memory without a breakdown. These
+  observations do not identify causes, per-mod costs, or GC pause duration.
+  Sampling does not force a collection.
 - Optional **Detect main-thread stalls**, off by default, uses a managed
   background watchdog to monitor the Unity `Update` heartbeat. It records
   completed intervals from 50 ms onward with monotonic start/recovery ticks,
@@ -152,6 +161,10 @@ measure only S1CORE's own updates, enable **Profile S1CORE OnUpdate** (or set
 The profile includes managed allocations measured on the update thread; use it
 to check whether S1CORE's own callback is allocating, not to infer total game
 allocations or which mod caused a spike.
+To include .NET GC and process-memory snapshots independently of frame
+monitoring, enable **Monitor managed .NET memory** (or set
+`MonitorManagedMemory = true` under `[S1CORE]`), play, and select the same
+performance report. The first baseline is captured on the next update.
 Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
 the FPS cap. While enabled, S1CORE reapplies its target if another mod changes

@@ -17,6 +17,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<bool> profileOnUpdate = null!;
+    private MelonPreferences_Entry<bool> monitorManagedMemory = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
@@ -39,6 +40,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
     private readonly OnUpdateProfiler onUpdateProfiler = new();
+    private readonly ManagedMemoryDiagnostics managedMemoryDiagnostics = new();
     private int[] collectionBaseline = new int[3];
     private bool wasMonitoring;
     private int sampledThreshold;
@@ -65,6 +67,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
         profileOnUpdate = CreatePreference(preferences, legacyPreferences, "ProfileOnUpdate", false,
             "Profile S1CORE OnUpdate", "Measure elapsed time spent in S1CORE's own OnUpdate.");
+        monitorManagedMemory = CreatePreference(preferences, legacyPreferences, "MonitorManagedMemory", false,
+            "Monitor managed .NET memory", "Capture .NET GC and process memory at enable and performance reports; excludes Unity IL2CPP GC.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
             "Frame spike threshold (ms)", "Count frame intervals at or above this threshold.");
         monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
@@ -158,6 +162,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
         SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         SettingsMenuIntegration.Toggle(ModName, "Profile S1CORE OnUpdate", profileOnUpdate);
+        SettingsMenuIntegration.Toggle(ModName, "Monitor managed .NET memory", monitorManagedMemory);
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
@@ -201,6 +206,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void UpdateCore()
     {
+        managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
         mainThreadStallWatchdog?.SetActivity("S1CORE vehicle diagnostics");
         TryEnableVehicleDiagnostics();
         if (onFootFirstPersonBodyView.Value
@@ -600,6 +606,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogPerformanceSummary()
     {
         LogOnUpdateSummary();
+        string? memoryReport = managedMemoryDiagnostics.Report(monitorManagedMemory.Value);
+        if (memoryReport != null)
+            LoggerInstance.Msg(memoryReport);
         if (getFrameTime == null)
         {
             LoggerInstance.Warning("Performance summary unavailable: Unity frame timing could not be accessed.");
@@ -620,7 +629,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         RecentFrameSummary recent = frameStatistics.GetRecentSummary();
         LoggerInstance.Msg($"Recent hitch window (thresholds: 16.67, 50, 100, 500, 1000 ms): minor {recent.MinorStutters}, major {recent.MajorHitches}, severe {recent.SevereHitches}, freezes {recent.Freezes}, critical freezes {recent.CriticalFreezes}; P95/P99/P99.9 frame time: {FormatMilliseconds(recent.P95Milliseconds)}/{FormatMilliseconds(recent.P99Milliseconds)}/{FormatMilliseconds(recent.P999Milliseconds)}.");
         LoggerInstance.Msg("Hitch measurements are frame intervals observed by Unity Update; a freeze is recorded only after the main thread resumes. They do not identify the cause or provide a live watchdog.");
-        LoggerInstance.Msg($"Managed GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings.");
+        LoggerInstance.Msg($".NET GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; .NET managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings, and do not measure Unity IL2CPP GC.");
         ResetPerformanceSummary();
     }
 

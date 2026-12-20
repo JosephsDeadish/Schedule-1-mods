@@ -67,7 +67,65 @@ internal static class MainThreadStallWatchdogTests
         watchdog.Pulse();
         Check(!watchdog.TryReadNextRecord(out _),
             "A disposed watchdog must stop detecting stalls.");
+        CheckTimestampsAreSerialized();
         Console.WriteLine("Main-thread stall watchdog checks passed.");
+    }
+
+    private static void CheckTimestampsAreSerialized()
+    {
+        using var pulseInsideClock = new ManualResetEventSlim();
+        using var releasePulse = new ManualResetEventSlim();
+        using var sampleStarted = new ManualResetEventSlim();
+        using var sampleInsideClock = new ManualResetEventSlim();
+        int calls = 0;
+        using var watchdog = new MainThreadStallWatchdog(500, () =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (call == 2)
+            {
+                pulseInsideClock.Set();
+                releasePulse.Wait();
+                return 100;
+            }
+            if (call == 3)
+            {
+                sampleInsideClock.Set();
+                return 600;
+            }
+            return 0;
+        }, frequency: 1000, startWorker: false);
+
+        var pulse = new Thread(watchdog.Pulse) { IsBackground = true };
+        var sample = new Thread(() =>
+        {
+            sampleStarted.Set();
+            watchdog.SampleNow();
+        }) { IsBackground = true };
+        bool sampleEnteredBeforePulseCompleted;
+        bool sampleWasStarted = false;
+        pulse.Start();
+        try
+        {
+            Check(pulseInsideClock.Wait(2000), "Pulse must reach its timestamp read.");
+            sample.Start();
+            sampleWasStarted = true;
+            Check(sampleStarted.Wait(2000), "The concurrent sample must start.");
+            sampleEnteredBeforePulseCompleted = sampleInsideClock.Wait(100);
+        }
+        finally
+        {
+            releasePulse.Set();
+            pulse.Join(2000);
+            if (sampleWasStarted)
+                sample.Join(2000);
+        }
+
+        Check(!sampleEnteredBeforePulseCompleted,
+            "Timestamp reads and heartbeat updates must be serialized to avoid mismatched thresholds.");
+        Check(watchdog.TryReadNextRecord(out MainThreadStallRecord stall)
+            && stall.DurationTicks == 100
+            && stall.ThresholdsReached == (MainThreadStallThresholds.Ms50 | MainThreadStallThresholds.Ms100),
+            "A concurrent later sample must not add thresholds beyond a recovered stall's duration.");
     }
 
     private static void Check(bool condition, string message)
