@@ -1,0 +1,31 @@
+using CompatibilityHelper;
+
+static void Check(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
+
+var stats = new FrameStatistics(1000);
+stats.Add(double.NaN, 100);
+stats.Add(double.PositiveInfinity, 100);
+stats.Add(0, 100);
+stats.Add(-1, 100);
+Check(stats.Count == 0, "Invalid frame times must be ignored.");
+for (int i = 0; i < 999; i++)
+    stats.Add(10, 100);
+stats.Add(100, 100);
+Check(stats.Count == 1000 && stats.Spikes == 1, "Threshold counting failed.");
+Check(stats.TotalMilliseconds == 10090 && stats.MaxMilliseconds == 100, "Frame aggregation failed.");
+Check(Math.Abs(stats.LowFps(0.001)!.Value - 10) < 0.0001, "0.1% low calculation failed.");
+Check(Math.Abs(stats.LowFps(0.01)!.Value - (10000d / 190)) < 0.0001, "1% low calculation failed.");
+stats.Add(20, 100);
+Check(stats.Count == 1001 && stats.RecentCount == 1000, "Recent samples must be bounded.");
+stats.Reset();
+Check(stats.Count == 0 && stats.RecentCount == 0 && stats.LowFps(0.01) == null, "Reset failed.");
+for (int i = 0; i < 99; i++)
+    stats.Add(10, 100);
+Check(stats.LowFps(0.01) == null && stats.LowFps(0.001) == null, "Insufficient samples must not produce a low FPS.");
+stats.Add(20, 100);
+Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample requirements failed.");
+Console.WriteLine("Frame statistics checks passed.");

@@ -31,6 +31,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/modsettings.zip" 'Mods/ModSettings.dll' -d "$RUNNER_TEMP/references"
       - name: Build test DLL
         run: |
+          dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csproj --configuration Release
           dotnet build CompatibilityHelper/CompatibilityHelper.csproj --configuration Release \
             -p:MelonLoaderDir="$RUNNER_TEMP/references/MelonLoader" \
             -p:ModSettingsPath="$RUNNER_TEMP/references/Mods/ModSettings.dll"

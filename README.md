@@ -14,7 +14,15 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - Optional frame-spike monitoring, off by default. It counts Unity frame
   intervals that meet the configured threshold and records average and longest
   frame times. Use **Report** in Settings > Mods to write a summary to the
-  MelonLoader log; reporting resets the counters.
+  MelonLoader log; reporting resets the counters. The report also includes 1%
+  and 0.1% low FPS based on the average of the slowest 1% and 0.1% of the
+  latest 6,000 valid frames, requiring at least 100 and 1,000 samples
+  respectively. It reports process-wide managed GC collection counts and an
+  approximate managed heap size, not per-mod costs or GC pause times. Samples
+  reset when monitoring stops or the spike threshold changes.
+- A manual scan for repeated Harmony registrations of the same patch method,
+  owner, patch category, and target. Repetitions may be intentional; S1CORE
+  reports them without removing patches.
 - Optional scene-initialization timing, off by default. It records the elapsed
   time between MelonLoader's scene-loaded and scene-initialized callbacks.
   This is not a measurement of process startup, asset loading, or total scene
@@ -48,8 +56,9 @@ When upgrading from Compatibility Helper, remove the old
 retained in the `[CompatibilityHelper]` category.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
-targets, or **Report** beside **Log loaded mods and plugins** to list loaded
-mods. Mods that failed to load are not included; check the loader log for them.
+targets or duplicate registrations, or **Report** beside **Log loaded mods
+and plugins** to list loaded mods. Mods that failed to load are not included;
+check the loader log for them.
 To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report**. Optionally enable **Log scene init
@@ -85,6 +94,9 @@ dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
 
 The output is `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.
+Run the dependency-free diagnostic regression checks with
+`dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csproj -c Release`
+using .NET 8. The build workflow runs these checks before packaging.
 At runtime the helper resolves Unity's generated `Application` and `Time` APIs
 from the game installation. If they cannot be found, FPS control or frame
 monitoring is unavailable and a warning is written to the log; the patch scan
@@ -119,7 +131,7 @@ To move toward broader, safe compatibility, the next work should be:
    process startup, MelonLoader/mod initialization, save loading, and scene
    asset loading before attempting optimizations.
 6. **Find actual performance costs:** Add low-overhead, opt-in profiling for
-   main-thread frame percentiles, GC allocations/collections, memory, and
+   main-thread CPU/GPU timings, GC allocations and pause times, memory, and
    expensive patch callbacks where supported. Compare before/after with the
    same game, save, hardware, and mod set; do not log every frame.
 7. **Test stability and frame pacing:** Exercise long sessions and scene/save

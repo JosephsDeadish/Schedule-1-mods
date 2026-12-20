@@ -20,10 +20,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Func<int>? getFrameRate;
     private Action<int>? setFrameRate;
     private Func<float>? getFrameTime;
-    private long monitoredFrames;
-    private long frameSpikes;
-    private double totalFrameTimeMs;
-    private float maxFrameTimeMs;
+    private readonly FrameStatistics frameStatistics = new();
+    private int[] collectionBaseline = new int[3];
     private bool wasMonitoring;
     private int sampledThreshold;
     private readonly List<PendingScene> pendingScenes = new();
@@ -63,6 +61,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         Settings.button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
+        Settings.button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
     }
 
     public override void OnUpdate()
@@ -106,15 +105,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
         try
         {
-            float frameTimeMs = getFrameTime() * 1000f;
-            if (!float.IsFinite(frameTimeMs) || frameTimeMs < 0f)
-                return;
-
-            monitoredFrames++;
-            totalFrameTimeMs += frameTimeMs;
-            maxFrameTimeMs = Math.Max(maxFrameTimeMs, frameTimeMs);
-            if (frameTimeMs >= threshold)
-                frameSpikes++;
+            frameStatistics.Add(getFrameTime() * 1000d, threshold);
         }
         catch (Exception ex)
         {
@@ -208,6 +199,35 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
     }
 
+    private void LogDuplicatePatches()
+    {
+        int duplicates = 0;
+        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
+        {
+            var patches = HarmonyLib.Harmony.GetPatchInfo(method);
+            if (patches == null)
+                continue;
+
+            duplicates += LogDuplicates(method, "prefix", patches.Prefixes);
+            duplicates += LogDuplicates(method, "postfix", patches.Postfixes);
+            duplicates += LogDuplicates(method, "transpiler", patches.Transpilers);
+            duplicates += LogDuplicates(method, "finalizer", patches.Finalizers);
+        }
+
+        LoggerInstance.Msg($"Duplicate Harmony scan complete: {duplicates} repeated registrations. Repeats may be intentional; no patches were changed.");
+    }
+
+    private int LogDuplicates(System.Reflection.MethodBase target, string category, IEnumerable<HarmonyLib.Patch> patches)
+    {
+        int duplicates = 0;
+        foreach (var group in patches.GroupBy(patch => (patch.owner, patch.PatchMethod)).Where(group => group.Count() > 1))
+        {
+            LoggerInstance.Msg($"Possible duplicate {category}: target {target.DeclaringType?.FullName}.{target} | owner {group.Key.owner} | patch {group.Key.PatchMethod} | registrations {group.Count()}");
+            duplicates++;
+        }
+        return duplicates;
+    }
+
     private void LogLoadedMelons()
     {
         var melons = MelonBase.RegisteredMelons.OrderBy(melon => melon.Info.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -227,24 +247,29 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
         }
 
-        if (monitoredFrames == 0)
+        if (frameStatistics.Count == 0)
         {
             LoggerInstance.Msg("Performance summary has no samples. Enable frame spike monitoring and play for a while first.");
             return;
         }
 
-        double averageMs = totalFrameTimeMs / monitoredFrames;
+        double averageMs = frameStatistics.TotalMilliseconds / frameStatistics.Count;
         double averageFps = averageMs > 0 ? 1000d / averageMs : 0d;
-        LoggerInstance.Msg($"Performance summary: {monitoredFrames} frames, {frameSpikes} at or above {sampledThreshold} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {maxFrameTimeMs:F1} ms.");
+        LoggerInstance.Msg($"Performance summary: {frameStatistics.Count} frames, {frameStatistics.Spikes} at or above {sampledThreshold} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {frameStatistics.MaxMilliseconds:F1} ms.");
+        double? lowOne = frameStatistics.LowFps(0.01);
+        double? lowTenth = frameStatistics.LowFps(0.001);
+        LoggerInstance.Msg($"Recent frame window: {frameStatistics.RecentCount} frames; 1% low FPS: {FormatLow(lowOne)}; 0.1% low FPS: {FormatLow(lowTenth)}.");
+        LoggerInstance.Msg($"Managed GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings.");
         ResetPerformanceSummary();
     }
 
+    private static string FormatLow(double? value) => value.HasValue ? value.Value.ToString("F1") : "insufficient samples";
+
     private void ResetPerformanceSummary()
     {
-        monitoredFrames = 0;
-        frameSpikes = 0;
-        totalFrameTimeMs = 0;
-        maxFrameTimeMs = 0;
+        frameStatistics.Reset();
+        for (int generation = 0; generation < collectionBaseline.Length; generation++)
+            collectionBaseline[generation] = GC.CollectionCount(generation);
     }
 
     private readonly record struct PendingScene(int BuildIndex, string SceneName, long LoadedAt);
