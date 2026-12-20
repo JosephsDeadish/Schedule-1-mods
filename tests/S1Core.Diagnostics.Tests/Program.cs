@@ -353,6 +353,7 @@ Console.WriteLine("Controller phone scroller checks passed.");
 ControllerPhoneScrollerMetadataTests.Run();
 ControllerPhoneScrollerAssemblyTests.Run();
 ControllerCompatibilityTests.Run();
+CompatibilityFrameworkInventoryTests.Run();
 OnUpdateProfilerTests.Run();
 OnFootBodyViewChecks.Run();
 OnFootBodyViewRuntimeTests.Run();

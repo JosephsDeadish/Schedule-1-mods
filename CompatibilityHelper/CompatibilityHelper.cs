@@ -156,6 +156,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
+        SettingsMenuIntegration.Button(ModName, "Log compatibility frameworks", "Report", LogCompatibilityFrameworks);
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
         SettingsMenuIntegration.Button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
         SettingsMenuIntegration.Button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
@@ -488,6 +489,40 @@ public sealed class CompatibilityHelperMod : MelonMod
             string harmonyId = melon.HarmonyInstance?.Id ?? "(not available)";
             LoggerInstance.Msg($"  {melon.MelonTypeName}: {melon.Info.Name} {melon.Info.Version} by {melon.Info.Author} | Loader Harmony ID: {harmonyId}");
         }
+    }
+
+    private void LogCompatibilityFrameworks()
+    {
+        LoggerInstance.Msg("Compatibility framework inventory: presence only; this does not verify compatibility, dependencies, or apply fixes.");
+        var components = new List<(string Name, string Version)>();
+        foreach (var melon in MelonBase.RegisteredMelons)
+        {
+            try
+            {
+                components.Add((melon.Info.Name, melon.Info.Version.ToString()));
+            }
+            catch
+            {
+                // Continue collecting available framework metadata.
+            }
+        }
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                string? name = assembly.GetName().Name;
+                if (!string.IsNullOrWhiteSpace(name))
+                    components.Add((name, assembly.GetName().Version?.ToString() ?? ""));
+            }
+            catch
+            {
+                // Some dynamic or partially loaded assemblies have no readable identity.
+            }
+        }
+
+        foreach (string line in CompatibilityFrameworkInventory.Format(components))
+            LoggerInstance.Msg($"  {line}");
     }
 
     private void LogPerformanceSummary()

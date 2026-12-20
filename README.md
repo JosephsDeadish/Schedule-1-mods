@@ -43,6 +43,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - A manual report of registered MelonLoader mods and plugins, their versions,
   authors, and loader-created Harmony IDs. The report can help identify
   installed frameworks, but does not check whether they are compatible.
+- A manual inventory of loaded Polyfill, S1API, S1MAPI, Personnel, SideHustle,
+  and MeshVault components. It reports names and available versions from
+  loaded assemblies and registered MelonLoader mods/plugins; absence means
+  only "not detected", not a missing dependency. It neither replaces these
+  frameworks nor validates compatibility or applies fixes.
 - Controller-driven vertical scrolling for the selected phone UI panel when a
   gamepad is connected. D-pad presses step the selected phone list; the left
   stick scrolls it continuously. The setting is on by default and can be
@@ -109,9 +114,10 @@ When upgrading from Compatibility Helper, remove the old
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
 targets or duplicate registrations, **Snapshot** to log Harmony targets,
-or **Report** beside **Log loaded mods and plugins** to list
-loaded mods. Mods that failed to load are not included; check the loader log
-for them.
+or **Report** beside **Log loaded mods and plugins** to list loaded mods.
+Select **Report** beside **Log compatibility frameworks** to inventory the
+recognized frameworks. These reports do not detect failed loads or verify
+compatibility; check the loader log for load failures.
 To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report** beside **Log performance summary**. To
