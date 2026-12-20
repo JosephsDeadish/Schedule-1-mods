@@ -261,6 +261,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
         bool cameraOffsetActive = onFootFirstPersonBodyView.Value && onFootBodyView?.IsApplied == true;
+        FirstPersonSelfImpactGuard.Configure(cameraOffsetActive);
+        if (onFootFirstPersonBodyView.Value)
+            FirstPersonSelfImpactGuard.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
         localHeldItemVisibility?.Tick(cameraOffsetActive);
         OnFootFirstPersonCameraOffset.Configure(
             cameraOffsetActive,

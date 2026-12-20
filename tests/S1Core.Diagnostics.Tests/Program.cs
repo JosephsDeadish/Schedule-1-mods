@@ -404,6 +404,7 @@ ControllerPhoneScrollerAssemblyTests.Run();
 FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
 ControllerActionRegistryTests.Run();
+FirstPersonSelfImpactGuardTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();
