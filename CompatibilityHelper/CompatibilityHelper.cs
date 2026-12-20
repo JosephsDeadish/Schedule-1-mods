@@ -79,7 +79,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
         controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
-            "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or left stick.");
+            "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or either analog stick.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
