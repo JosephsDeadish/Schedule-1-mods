@@ -19,8 +19,10 @@
     <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
     <Compile Include="../../CompatibilityHelper/ExpansionLandmarkMarkers.cs" Link="ExpansionLandmarkMarkers.cs" />
+    <Compile Include="../../CompatibilityHelper/InkubatorRotationMath.cs" Link="InkubatorRotationMath.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonCameraOffsetMath.cs" Link="FirstPersonCameraOffsetMath.cs" />
+    <Compile Include="../../CompatibilityHelper/LocalHeldItemVisibility.cs" Link="LocalHeldItemVisibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerPhoneScroller.cs" Link="ControllerPhoneScroller.cs" />
     <Compile Include="../../CompatibilityHelper/OnFootBodyView.cs" Link="OnFootBodyView.cs" />
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />

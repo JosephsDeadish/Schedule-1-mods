@@ -21,6 +21,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
+    private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
     private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
@@ -52,6 +53,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
     private OnFootBodyViewController? onFootBodyView;
+    private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
     private Action<int?>? beforeVehicleEntry;
     private Action<string>? onFootHandoffLogger;
@@ -82,6 +84,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
         controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or either analog stick.");
+        controllerInkubatorRotation = CreatePreference(preferences, legacyPreferences, "ControllerInkubatorRotation", false,
+            "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
@@ -98,9 +102,14 @@ public sealed class CompatibilityHelperMod : MelonMod
         runtimeInitialized = true;
         ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
+        localHeldItemVisibility = new LocalHeldItemVisibility(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message));
-        beforeVehicleEntry = playerKey => onFootBodyView?.BeforeVehicleEntry(playerKey);
+        beforeVehicleEntry = playerKey =>
+        {
+            onFootBodyView?.BeforeVehicleEntry(playerKey);
+            localHeldItemVisibility?.Restore();
+        };
         onFootHandoffLogger = message => LoggerInstance.Warning(message);
         TryEnableVehicleDiagnostics();
 
@@ -178,6 +187,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
+        SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", controllerInkubatorRotation);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
         SettingsMenuIntegration.Slider(ModName, "First-person camera height offset (cm)", firstPersonCameraVerticalOffset, -25, 25);
@@ -223,6 +233,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void UpdateCore()
     {
         ExpansionMapMarkers.Tick();
+        InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
+        if (controllerInkubatorRotation.Value)
+            InkubatorControllerRotation.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
         mainThreadStallWatchdog?.SetActivity("S1CORE vehicle diagnostics");
         TryEnableVehicleDiagnostics();
@@ -238,6 +251,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
         bool cameraOffsetActive = onFootFirstPersonBodyView.Value && onFootBodyView?.IsApplied == true;
+        localHeldItemVisibility?.Tick(cameraOffsetActive);
         OnFootFirstPersonCameraOffset.Configure(
             cameraOffsetActive,
             firstPersonCameraVerticalOffset.Value,
@@ -434,9 +448,11 @@ public sealed class CompatibilityHelperMod : MelonMod
         harmonyScan?.Cancel();
         harmonyScan = null;
         ExpansionMapMarkers.Shutdown();
+        InkubatorControllerRotation.Configure(false);
         mainThreadStallWatchdog?.Dispose();
         mainThreadStallWatchdog = null;
         onFootBodyView?.Reset();
+        localHeldItemVisibility?.Restore();
         OnFootBodyViewVehicleHandoff.Clear();
         RestoreCap();
     }
@@ -444,6 +460,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
         onFootBodyView?.Reset();
+        localHeldItemVisibility?.Restore();
 
         if (monitorSceneInitialization?.Value != true)
         {
@@ -698,6 +715,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         string? memoryReport = managedMemoryDiagnostics.Report(monitorManagedMemory.Value);
         if (memoryReport != null)
             LoggerInstance.Msg(memoryReport);
+        ControllerPhoneSearchDiagnostics phoneSearch = phoneScroller?.GetSearchDiagnostics(reset: true) ?? default;
+        LoggerInstance.Msg($"Controller phone fallback searches since last report: {phoneSearch.SearchCount}, failed {phoneSearch.FailedSearchCount}, total {phoneSearch.TotalMilliseconds:F3} ms, max {phoneSearch.MaxMilliseconds:F3} ms. These measurements cover only S1CORE's active-object ScrollRect discovery, not phone UI work or other mods.");
         if (getFrameTime == null)
         {
             LoggerInstance.Warning("Performance summary unavailable: Unity frame timing could not be accessed.");

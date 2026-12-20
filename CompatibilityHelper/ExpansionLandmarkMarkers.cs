@@ -20,6 +20,7 @@ internal sealed class ExpansionLandmarkRegistry
     private readonly Func<long> getTimestamp;
     private readonly long retryTicks;
     private readonly Dictionary<string, Landmark> landmarks = new(StringComparer.Ordinal);
+    private readonly HashSet<string> warnedLandmarks = new(StringComparer.Ordinal);
     private long nextUpdate;
 
     internal ExpansionLandmarkRegistry(
@@ -30,8 +31,8 @@ internal sealed class ExpansionLandmarkRegistry
     {
         this.interop = interop;
         this.log = log;
-        this.getTimestamp = getTimestamp ?? Environment.TickCount64;
-        this.retryTicks = retryTicks ?? 2000;
+        this.getTimestamp = getTimestamp ?? (() => Environment.TickCount64);
+        this.retryTicks = Math.Max(1, retryTicks ?? 2000);
     }
 
     internal bool Register(
@@ -49,8 +50,8 @@ internal sealed class ExpansionLandmarkRegistry
         string markerId = $"s1core.{ownerId.Trim()}.{landmarkId.Trim()}";
         if (landmarks.TryGetValue(markerId, out Landmark? existing))
         {
-            if (existing.Published)
-                interop.RemoveMarker(markerId);
+            if (existing.Published && !interop.RemoveMarker(markerId))
+                return false;
             existing.Label = label.Trim();
             existing.ExpansionId = expansionId.Trim();
             existing.LocalPosition = localPosition;
@@ -68,16 +69,24 @@ internal sealed class ExpansionLandmarkRegistry
 
     internal bool Unregister(string ownerId, string landmarkId)
     {
+        if (!IsValidPart(ownerId) || !IsValidPart(landmarkId))
+            return false;
         string markerId = GetMarkerId(ownerId, landmarkId);
         if (!landmarks.Remove(markerId, out Landmark? landmark))
             return false;
+        warnedLandmarks.Remove(markerId);
         if (landmark.Published)
-            interop.RemoveMarker(markerId);
+        {
+            try { interop.RemoveMarker(markerId); }
+            catch (Exception ex) { log($"Expansion map marker '{markerId}' could not be removed ({ex.GetType().Name}: {ex.Message})."); }
+        }
         return true;
     }
 
     internal int UnregisterOwner(string ownerId)
     {
+        if (!IsValidPart(ownerId))
+            return 0;
         string prefix = $"s1core.{ownerId.Trim()}.";
         string[] markerIds = landmarks.Keys
             .Where(id => id.StartsWith(prefix, StringComparison.Ordinal))
@@ -86,8 +95,12 @@ internal sealed class ExpansionLandmarkRegistry
         {
             Landmark landmark = landmarks[markerId];
             if (landmark.Published)
-                interop.RemoveMarker(markerId);
+            {
+                try { interop.RemoveMarker(markerId); }
+                catch (Exception ex) { log($"Expansion map marker '{markerId}' could not be removed ({ex.GetType().Name}: {ex.Message})."); }
+            }
             landmarks.Remove(markerId);
+            warnedLandmarks.Remove(markerId);
         }
         return markerIds.Length;
     }
@@ -115,10 +128,13 @@ internal sealed class ExpansionLandmarkRegistry
                     continue;
 
                 landmark.Published = interop.CreateMarker(landmark.MarkerId, landmark.Label, world);
+                if (landmark.Published)
+                    warnedLandmarks.Remove(landmark.MarkerId);
             }
             catch (Exception ex)
             {
-                log($"Expansion map marker '{landmark.MarkerId}' was not updated ({ex.GetType().Name}: {ex.Message}).");
+                if (warnedLandmarks.Add(landmark.MarkerId))
+                    log($"Expansion map marker '{landmark.MarkerId}' was not updated ({ex.GetType().Name}: {ex.Message}).");
             }
         }
     }
@@ -137,6 +153,7 @@ internal sealed class ExpansionLandmarkRegistry
             }
         }
         landmarks.Clear();
+        warnedLandmarks.Clear();
         nextUpdate = 0;
     }
 
@@ -148,16 +165,20 @@ internal sealed class ExpansionLandmarkRegistry
     private static string GetMarkerId(string ownerId, string landmarkId)
         => $"s1core.{ownerId.Trim()}.{landmarkId.Trim()}";
 
-    private sealed class Landmark(
-        string markerId,
-        string label,
-        string expansionId,
-        LandmarkPosition localPosition)
+    private sealed class Landmark
     {
-        internal string MarkerId { get; } = markerId;
-        internal string Label { get; set; } = label;
-        internal string ExpansionId { get; set; } = expansionId;
-        internal LandmarkPosition LocalPosition { get; set; } = localPosition;
+        internal Landmark(string markerId, string label, string expansionId, LandmarkPosition localPosition)
+        {
+            MarkerId = markerId;
+            Label = label;
+            ExpansionId = expansionId;
+            LocalPosition = localPosition;
+        }
+
+        internal string MarkerId { get; }
+        internal string Label { get; set; }
+        internal string ExpansionId { get; set; }
+        internal LandmarkPosition LocalPosition { get; set; }
         internal bool Published { get; set; }
     }
 }
@@ -165,10 +186,18 @@ internal sealed class ExpansionLandmarkRegistry
 internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInterop
 {
     private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static;
+    private static readonly AssemblyAwareCache<Type> ExpansionApiType =
+        new(() => FindTypeCore("MapExpansions.MapExpansionsApi"));
+    private static readonly AssemblyAwareCache<Type> Vector3Type =
+        new(() => FindTypeCore("UnityEngine.Vector3"));
+    private static readonly AssemblyAwareCache<Type> PoiBuilderType =
+        new(() => FindTypeCore("S1API.Map.MapPOIBuilder"));
+    private static readonly AssemblyAwareCache<Type> PoiManagerType =
+        new(() => FindTypeCore("S1API.Map.MapPOIManager"));
 
     public bool IsReady(string expansionId)
     {
-        Type api = FindType("MapExpansions.MapExpansionsApi")
+        Type api = ExpansionApiType.Value
             ?? throw new InvalidOperationException("MapExpansions API is not loaded.");
         MethodInfo method = api.GetMethod("IsReady", PublicStatic, null, new[] { typeof(string) }, null)
             ?? throw new MissingMethodException(api.FullName, "IsReady(string)");
@@ -177,9 +206,9 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
 
     public bool TryToWorld(string expansionId, LandmarkPosition localPosition, out LandmarkPosition worldPosition)
     {
-        Type vectorType = FindType("UnityEngine.Vector3")
+        Type vectorType = Vector3Type.Value
             ?? throw new InvalidOperationException("UnityEngine.Vector3 is not loaded.");
-        Type api = FindType("MapExpansions.MapExpansionsApi")
+        Type api = ExpansionApiType.Value
             ?? throw new InvalidOperationException("MapExpansions API is not loaded.");
         MethodInfo method = api.GetMethod("TryToWorld", PublicStatic, null,
             new[] { typeof(string), vectorType, vectorType.MakeByRefType() }, null)
@@ -204,7 +233,7 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
 
     public bool HasMarker(string markerId)
     {
-        Type manager = FindType("S1API.Map.MapPOIManager")
+        Type manager = PoiManagerType.Value
             ?? throw new InvalidOperationException("S1API MapPOIManager is not loaded.");
         MethodInfo get = manager.GetMethod("Get", PublicStatic, null, new[] { typeof(string) }, null)
             ?? throw new MissingMethodException(manager.FullName, "Get(string)");
@@ -213,16 +242,16 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
 
     public bool CreateMarker(string markerId, string label, LandmarkPosition worldPosition)
     {
-        Type builderType = FindType("S1API.Map.MapPOIBuilder")
+        Type builderType = PoiBuilderType.Value
             ?? throw new InvalidOperationException("S1API MapPOIBuilder is not loaded.");
-        Type vectorType = FindType("UnityEngine.Vector3")
+        Type vectorType = Vector3Type.Value
             ?? throw new InvalidOperationException("UnityEngine.Vector3 is not loaded.");
-        Type manager = FindType("S1API.Map.MapPOIManager")
+        Type manager = PoiManagerType.Value
             ?? throw new InvalidOperationException("S1API MapPOIManager is not loaded.");
         MethodInfo get = manager.GetMethod("Get", PublicStatic, null, new[] { typeof(string) }, null)
             ?? throw new MissingMethodException(manager.FullName, "Get(string)");
         if (get.Invoke(null, new object[] { markerId }) != null)
-            return false;
+            throw new InvalidOperationException($"Marker ID '{markerId}' is already registered.");
 
         ConstructorInfo builderConstructor = builderType.GetConstructor(new[] { typeof(string) })
             ?? throw new MissingMethodException(builderType.FullName, ".ctor(string)");
@@ -246,7 +275,7 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
 
     public bool RemoveMarker(string markerId)
     {
-        Type manager = FindType("S1API.Map.MapPOIManager")
+        Type manager = PoiManagerType.Value
             ?? throw new InvalidOperationException("S1API MapPOIManager is not loaded.");
         MethodInfo remove = manager.GetMethod("Remove", PublicStatic, null, new[] { typeof(string) }, null)
             ?? throw new MissingMethodException(manager.FullName, "Remove(string)");
@@ -260,7 +289,7 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
                 ? property
                 : throw new MissingMemberException(vectorType.FullName, name);
 
-    private static Type? FindType(string fullName)
+    private static Type? FindTypeCore(string fullName)
     {
         Type? type = Type.GetType(fullName, throwOnError: false);
         if (type != null)

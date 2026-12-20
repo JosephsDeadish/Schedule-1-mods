@@ -20,6 +20,7 @@ internal static class ControllerPhoneScrollerMetadataTests
             RunStickChecks();
             RunAccessorChecks();
             RunEmptySearchBackoffChecks();
+            RunSearchDiagnosticsChecks();
         }
         finally
         {
@@ -72,6 +73,30 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(UnityEngine.Object.SearchCount == searches + 1 && rect.Writes == 1,
             "Fresh controller input must immediately discover and scroll a newly opened phone list.");
+
+        ControllerPhoneSearchDiagnostics diagnostics = scroller.GetSearchDiagnostics(reset: true);
+        Check(diagnostics.SearchCount >= 3 && diagnostics.FailedSearchCount == 0
+            && diagnostics.TotalMilliseconds >= 0 && diagnostics.MaxMilliseconds >= 0,
+            "Fallback search diagnostics must count and time actual UI discovery.");
+        Check(scroller.GetSearchDiagnostics(reset: false).SearchCount == 0,
+            "Reporting fallback search diagnostics must reset their counters.");
+    }
+
+    private static void RunSearchDiagnosticsChecks()
+    {
+        Gamepad.current = new Gamepad();
+        Gamepad.current.dpad.up.wasPressedThisFrame = true;
+        UnityEngine.EventSystems.EventSystem.current = null;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        UnityEngine.Object.ThrowOnSearch = true;
+        string? warning = null;
+        var scroller = new ControllerPhoneScroller(message => warning = message);
+        scroller.Tick(true, 0.1f);
+        ControllerPhoneSearchDiagnostics diagnostics = scroller.GetSearchDiagnostics(reset: false);
+        Check(diagnostics.SearchCount == 1 && diagnostics.FailedSearchCount == 1
+            && warning?.Contains("Controller phone scrolling") == true,
+            "Failed fallback searches must be measured and retain the existing warning.");
     }
 
     private static void RunSelectedHierarchyChecks()

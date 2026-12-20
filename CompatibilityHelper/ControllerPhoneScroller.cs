@@ -1,7 +1,14 @@
 using System.Collections;
+using System.Diagnostics;
 using System.Reflection;
 
 namespace CompatibilityHelper;
+
+internal readonly record struct ControllerPhoneSearchDiagnostics(
+    long SearchCount,
+    long FailedSearchCount,
+    double TotalMilliseconds,
+    double MaxMilliseconds);
 
 internal sealed class ControllerPhoneScroller
 {
@@ -23,6 +30,10 @@ internal sealed class ControllerPhoneScroller
     private bool hadVerticalInput;
     private bool fallbackHasNoTarget;
     private bool warned;
+    private long fallbackSearchCount;
+    private long fallbackSearchFailures;
+    private long fallbackSearchTotalTicks;
+    private long fallbackSearchMaxTicks;
     private PropertyInfo? eventSystemCurrent;
     private bool eventSystemCurrentResolved;
 
@@ -95,6 +106,23 @@ internal sealed class ControllerPhoneScroller
             warned = true;
             warningLogger($"Controller phone scrolling is unavailable in this game UI: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    internal ControllerPhoneSearchDiagnostics GetSearchDiagnostics(bool reset)
+    {
+        var result = new ControllerPhoneSearchDiagnostics(
+            fallbackSearchCount,
+            fallbackSearchFailures,
+            fallbackSearchTotalTicks * 1000d / Stopwatch.Frequency,
+            fallbackSearchMaxTicks * 1000d / Stopwatch.Frequency);
+        if (reset)
+        {
+            fallbackSearchCount = 0;
+            fallbackSearchFailures = 0;
+            fallbackSearchTotalTicks = 0;
+            fallbackSearchMaxTicks = 0;
+        }
+        return result;
     }
 
     private void EndVerticalInput()
@@ -200,10 +228,29 @@ internal sealed class ControllerPhoneScroller
         scrollRects.Clear();
         rescanTimer = 0.5f;
         hasScanned = true;
-        Type? type = scrollRectType.Value;
-        object? found = type == null ? null : findScrollRects.Value?.Invoke(null, BuildFindObjectsArguments(findScrollRects.Value!, type));
-        foreach (object item in Enumerate(found))
-            scrollRects.Add(item);
+        long startedAt = Stopwatch.GetTimestamp();
+        bool failed = false;
+        try
+        {
+            Type? type = scrollRectType.Value;
+            object? found = type == null ? null : findScrollRects.Value?.Invoke(null, BuildFindObjectsArguments(findScrollRects.Value!, type));
+            foreach (object item in Enumerate(found))
+                scrollRects.Add(item);
+        }
+        catch
+        {
+            failed = true;
+            throw;
+        }
+        finally
+        {
+            long elapsedTicks = Math.Max(0, Stopwatch.GetTimestamp() - startedAt);
+            fallbackSearchCount++;
+            fallbackSearchTotalTicks += elapsedTicks;
+            fallbackSearchMaxTicks = Math.Max(fallbackSearchMaxTicks, elapsedTicks);
+            if (failed)
+                fallbackSearchFailures++;
+        }
     }
 
     private bool IsPhoneObject(object scrollRect)

@@ -71,6 +71,10 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   include scheduling or GC pauses and is not CPU time. Allocations do not
   include native or GPU memory. Neither measurement identifies the cost of
   other mods or attributes frame spikes to a cause.
+- The performance report also measures the count, failures, cumulative
+  duration, and maximum duration of S1CORE's fallback search for active phone
+  `ScrollRect`s. This isolates only that occasional discovery call; it does not
+  measure phone UI rendering, regular scroll updates, or other mods.
 - A manual scan for repeated Harmony registrations of the same patch method,
   owner, patch category, and target. Repetitions may be intentional; S1CORE
   reports them without removing patches.
@@ -159,11 +163,10 @@ backoff; disabling and re-enabling the setting retries immediately.
 
 ### NPC interactions and map markers
 
-S1CORE does not discover arbitrary NPCs or shops, attach interaction prompts
-to third-party objects, or publish markers to minimap mods. These features need
-the owning mod to provide the interaction callback and marker identity/location;
-blindly attaching a prompt or exposing every NPC could duplicate existing
-interactions or reveal content that the mod intends to keep hidden.
+S1CORE does not discover arbitrary NPCs or shops or attach interaction prompts
+to third-party objects. Those features need the owning mod to provide the
+interaction callback; blindly attaching a prompt could duplicate an existing
+interaction or reveal content the mod intends to keep hidden.
 
 For mods using S1API 3.2.x, `InteractionPromptBuilder` can bind a prompt to a
 mod-owned object and its callback, using the game's `Interact` input so the
@@ -181,11 +184,29 @@ and [map POI lifecycle](https://github.com/ifBars/S1API/blob/v3.2.5/S1API/Map/Ma
 
 MapExpansions exposes expansion readiness and local-to-world coordinate
 conversion, but that does not automatically register an expansion's shops or
-NPCs as map markers. A cooperating expansion/mod must provide the relevant
-landmark data and convert its local coordinates after the expansion is ready.
-Phone-map POIs also do not guarantee visibility on a separate minimap: minimap
-mods use different marker sources and filters, so each needs a targeted adapter
-or an agreed marker-registration API. See the
+NPCs as map markers. S1CORE now provides an opt-in `ExpansionMapMarkers` API
+for a cooperating mod to register the landmark data it owns. On the Unity main
+thread, call:
+
+```csharp
+ExpansionMapMarkers.RegisterLandmark(
+    ownerId, landmarkId, label, expansionId, localX, localY, localZ);
+```
+
+S1CORE waits for the
+expansion to be ready, converts the local position with `TryToWorld`, and
+creates a phone-map POI through S1API. The owner and landmark IDs must be
+non-empty identifiers of at most 64 letters, digits, dots, underscores or
+hyphens. Marker IDs are namespaced as `s1core.<ownerId>.<landmarkId>`. Call
+`UnregisterLandmark` or `UnregisterOwner` when the registering mod is disabled.
+S1CORE checks registered markers every two seconds and recreates its own marker
+after a world reload. This bridge registers only positions explicitly supplied
+by a mod; it does not enumerate MapExpansions' private shop/location
+definitions, add map artwork, or automatically discover all expansion NPCs.
+Both compatible MapExpansions and S1API assemblies must be loaded. Phone-map
+POIs also do not guarantee visibility on a separate minimap: minimap mods use
+different marker sources and filters, so each needs a targeted adapter or an
+agreed marker-registration API. See the
 [MapExpansions API](https://github.com/DooDesch-Mods/ScheduleOne-MapExpansions/blob/v1.8.8/Api/MapExpansionsApi.cs)
 and [map definitions](https://github.com/DooDesch-Mods/ScheduleOne-MapExpansions/blob/v1.8.8/Api/MapDefinitions.cs).
 
@@ -229,6 +250,9 @@ measure only S1CORE's own updates, enable **Profile S1CORE OnUpdate** (or set
 The profile includes managed allocations measured on the update thread; use it
 to check whether S1CORE's own callback is allocating, not to infer total game
 allocations or which mod caused a spike.
+The same report includes S1CORE phone fallback-search timings; those count only
+active `ScrollRect` discovery and are not a measure of game or third-party UI
+cost.
 To include .NET GC and process-memory snapshots independently of frame
 monitoring, enable **Monitor managed .NET memory** (or set
 `MonitorManagedMemory = true` under `[S1CORE]`), play, and select the same
@@ -299,9 +323,15 @@ missing. API names were checked against public Schedule I mod source:
 [0.4.7 local body visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-PropHunt/blob/bf4624e71a109ec1fd6daf5dce7d0c5f1e7cc7c9/Compat/BodyVisibility.cs)
 and [Chassis' local head visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/blob/ee90e5f032a49965445d7d6627bd538dd81bf117/Seating/FirstPersonView.cs).
 The game-state gates use public game API names, but this feature has not been
-validated in-game. Camera offsets do not filter attacks against the local
-avatar, hide duplicate avatar arms or held models, or repair game/mod
-interaction raycasts; those require game-specific, tested adapters. The
+validated in-game. While the body view is active, S1CORE now also hides only
+enabled renderers beneath the local avatar's current `CurrentEquippable`;
+colliders, the separate first-person viewmodel, and networking state are left
+untouched. Renderer states are restored conditionally on equipment changes,
+disable, scene load, or shutdown. This may remove a duplicate held-item model,
+but has not been validated with all equipment or clothing. It does not hide
+duplicate avatar arms, filter attacks against the local avatar, or repair
+game/mod interaction raycasts; those still require game-specific runtime
+validation. The
 previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.
@@ -327,6 +357,20 @@ note the current setting, compare the same save and location with mirrors off
 and on, then restore it. This is a test of one rendering feature, not proof
 that Chassis caused a hitch or a guarantee of higher frame rate. S1CORE does
 not change Chassis preferences.
+
+### Inkubator controller integration
+
+The optional **Inkubator controller rotation** setting adds Xbox LB/RB
+rotation to Inkubator's preview character while its editor is open. It is
+disabled by default and uses Inkubator's public `EditorUI.IsOpen`,
+`EditorUI.Tick()`, and `Preview.RotateAvatar(float)` APIs; each shoulder rotates
+at 90 degrees per second, matching its existing A/D preview rotation rate.
+The adapter resolves these methods reflectively and fails closed if they are
+unavailable. The implementation was checked against
+[Inkubator source commit `f56733f`](https://github.com/DooDesch-Mods/ScheduleOne-Inkubator/tree/f56733f689e409c0fb73b0abf79eaef4cd21fce8/Editor);
+other versions have not been tested. This integration does not add controller
+support to Inkubator's selection, painting, or other editor controls, nor does
+it change any other linked mod's bindings.
 
 ### Download a test build
 

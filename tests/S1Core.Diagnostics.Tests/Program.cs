@@ -1,5 +1,33 @@
 using CompatibilityHelper;
 
+ExpansionLandmarkMarkerTests.Run();
+Check(InkubatorRotationMath.DeltaDegrees(true, false, 0.1f) == -9f,
+    "Inkubator's left shoulder must rotate the preview left at 90 degrees per second.");
+Check(InkubatorRotationMath.DeltaDegrees(false, true, 0.1f) == 9f,
+    "Inkubator's right shoulder must rotate the preview right at 90 degrees per second.");
+Check(InkubatorRotationMath.DeltaDegrees(true, true, 0.1f) == 0
+    && InkubatorRotationMath.DeltaDegrees(true, false, float.NaN) == 0,
+    "Conflicting shoulder input and invalid frame intervals must not rotate the preview.");
+var heldItemRendererVisibility = new ConditionalRendererVisibility();
+object heldItemOwner = new();
+bool heldItemRendererEnabled = true;
+heldItemRendererVisibility.Apply(heldItemOwner, new[]
+{
+    ((Func<bool>)(() => heldItemRendererEnabled),
+        (Action<bool>)(value => heldItemRendererEnabled = value))
+});
+Check(!heldItemRendererEnabled, "An owned local held-item renderer must be hidden in body view.");
+heldItemRendererEnabled = true;
+heldItemRendererVisibility.Restore();
+Check(heldItemRendererEnabled, "Renderer restoration must preserve a change made by another mod.");
+heldItemRendererVisibility.Apply(heldItemOwner, new[]
+{
+    ((Func<bool>)(() => heldItemRendererEnabled),
+        (Action<bool>)(value => heldItemRendererEnabled = value))
+});
+heldItemRendererVisibility.Restore();
+Check(heldItemRendererEnabled, "An unchanged locally hidden renderer must be restored.");
+
 static void Check(bool condition, string message)
 {
     if (!condition)
