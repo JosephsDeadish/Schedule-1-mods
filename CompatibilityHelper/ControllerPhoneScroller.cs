@@ -110,6 +110,10 @@ internal sealed class ControllerPhoneScroller
     private void Scroll(float stickY, bool upPressed, bool downPressed, float elapsed)
     {
         object? target = FindSelectedPhoneScrollRect();
+        if (target != null && !ControllerScrollMath.HasAnalogInput(stickY)
+            && upPressed != downPressed)
+            return;
+
         if (target == null)
         {
             bool refreshed = false;
@@ -231,11 +235,11 @@ internal sealed class ControllerPhoneScroller
     private float ReadStickY(object? stick)
     {
         if (stick == null)
-        return 0;
+            return 0;
 
         Type type = stick.GetType();
         if (!stickReadMethods.TryGetValue(type, out MethodInfo? method))
-        stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
+            stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
         object? vector = method?.Invoke(stick, null);
         object? yValue = ReadVectorY(vector);
         return yValue is float value ? value : 0;

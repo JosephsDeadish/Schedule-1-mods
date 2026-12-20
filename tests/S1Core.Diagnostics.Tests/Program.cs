@@ -285,7 +285,8 @@ Check(FakeIl2CppSingleArgumentSearch.ReceivedType == typeof(UnityEngine.UI.Scrol
 
 var dynamicRect = new UnityEngine.UI.ScrollRect();
 dynamicRect.gameObject.transform.Component = dynamicRect;
-UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = dynamicRect.gameObject;
+UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = null;
+UnityEngine.Object.Objects = new object[] { dynamicRect };
 var inputWarnings = new List<string>();
 var inputScroller = new ControllerPhoneScroller(inputWarnings.Add);
 UnityEngine.InputSystem.Gamepad.current = null;

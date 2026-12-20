@@ -16,6 +16,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         try
         {
             RunSelectedHierarchyChecks();
+            RunDpadFallbackChecks();
             RunStickChecks();
             RunAccessorChecks();
             RunEmptySearchBackoffChecks();
@@ -95,8 +96,13 @@ internal static class ControllerPhoneScrollerMetadataTests
         var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
 
         scroller.Tick(true, 0.1f);
+        Check(first.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+            "D-pad navigation for a selected phone control must not be counteracted by synthetic scrolling.");
+        pad.dpad.up.wasPressedThisFrame = false;
+        pad.leftStick.value = new FakeVector { y = 1 };
+        scroller.Tick(true, 0.1f);
         Check(first.Writes == 1 && UnityEngine.Object.SearchCount == 0,
-            "The selected child must scroll its phone ancestor without a search.");
+            "Analog scrolling must still use the selected phone ancestor without a search.");
         int propertyCount = Cache(scroller, "properties").Count;
         int componentCount = Cache(scroller, "getComponentMethods").Count;
         scroller.Tick(true, 0.1f);
@@ -109,27 +115,44 @@ internal static class ControllerPhoneScrollerMetadataTests
         {
             currentSelectedGameObject = child
         };
+        pad.leftStick.value = new FakeVector();
+        pad.dpad.down.wasPressedThisFrame = true;
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 1 && first.Writes == 2,
-            "Replacing the event system and parent must use the live hierarchy.");
+        Check(second.Writes == 0 && first.Writes == 2,
+            "D-pad input must respect the live selected phone hierarchy without shifting its list.");
 
         second.gameObject.activeInHierarchy = false;
+        pad.dpad.down.wasPressedThisFrame = false;
+        pad.leftStick.value = new FakeVector { y = 1 };
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 1, "An inactive selected list must not scroll.");
+        Check(second.Writes == 0, "An inactive selected list must not scroll.");
         second.gameObject.activeInHierarchy = true;
         second.vertical = false;
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 1, "A non-vertical selected list must not scroll.");
+        Check(second.Writes == 0, "A non-vertical selected list must not scroll.");
         second.vertical = true;
         second.gameObject.transform.name = "Inventory";
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 1, "A list outside the phone hierarchy must not scroll.");
+        Check(second.Writes == 0, "A list outside the phone hierarchy must not scroll.");
         second.gameObject.transform.name = "AppsCanvas";
-        pad.dpad.up.wasPressedThisFrame = false;
-        pad.dpad.down.wasPressedThisFrame = true;
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 2 && Math.Abs(second.verticalNormalizedPosition - 0.5f) < 0.0001f,
-            "Changed hierarchy names and gamepad input must be read live.");
+        Check(second.Writes == 1 && Math.Abs(second.verticalNormalizedPosition - 0.65f) < 0.0001f,
+            "Changed hierarchy names and analog input must be read live.");
+    }
+
+    private static void RunDpadFallbackChecks()
+    {
+        var pad = new Gamepad();
+        pad.dpad.down.wasPressedThisFrame = true;
+        Gamepad.current = pad;
+        UnityEngine.EventSystems.EventSystem.current = null;
+        var rect = new UnityEngine.UI.ScrollRect();
+        UnityEngine.Object.Objects = new object[] { rect };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        scroller.Tick(true, 0.1f);
+        Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.38f) < 0.0001f,
+            "D-pad input must still scroll a phone list when no phone control is selected.");
     }
 
     private static void RunStickChecks()

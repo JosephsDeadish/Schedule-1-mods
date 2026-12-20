@@ -110,10 +110,15 @@ internal static class ControllerPhoneScrollerAssemblyTests
             "Replacing the gamepad with an idle one must not scan or scroll.");
         Gamepad.current.dpad.down.wasPressedThisFrame = true;
         scroller.Tick(true, 0.1f);
+        Check(selected.Writes == 0,
+            "D-pad input on a selected phone control must be left to the game's UI navigation.");
+        Gamepad.current.dpad.down.wasPressedThisFrame = false;
+        Gamepad.current.leftStick.value = new FakeVector { y = -1 };
+        scroller.Tick(true, 0.1f);
         Check(selected.Writes == 1 && UnityEngine.Object.SearchCount == 1
             && calls["UnityEngine.InputSystem.Gamepad"] == resolvedInputSearches
             && calls["UnityEngine.EventSystems.EventSystem"] == resolvedUiSearches,
-            "The live gamepad and event system must select the list without a scene search.");
+            "The live gamepad and event system must scroll the selected list without a scene search.");
     }
 
     private static void LoadAssembly()

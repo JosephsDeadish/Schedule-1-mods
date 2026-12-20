@@ -93,10 +93,12 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   missing dependency. It neither replaces these frameworks nor validates
   compatibility or applies fixes.
 - Controller-driven vertical scrolling for the selected phone UI panel when a
-  gamepad is connected. D-pad presses step the selected phone list; the left
+  gamepad is connected. When no phone control is selected, D-pad presses step
+  the phone list; when a phone control is selected, D-pad input is left to the
+  game's UI navigation instead of also shifting the list. The left
   or right stick scrolls it continuously, using the stick with the stronger
-  vertical deflection when both are moved. The setting is on by default and can be
-  disabled. Other mod authors can also use the dependency-free controller
+  vertical deflection when both are moved. The setting is on by default and can
+  be disabled. Other mod authors can also use the dependency-free controller
   interop API to detect a connected gamepad, poll existing Unity Input System
   actions, and retrieve binding display text for a control scheme.
 - Settings are stored through MelonPreferences in
@@ -363,10 +365,13 @@ whether phone scrolling or controller navigation is working.
 
 The controller API in this build is an integration surface for mods that
 explicitly use Unity Input System actions. S1CORE now also scrolls the active
-phone `ScrollRect` with the gamepad D-pad or either analog stick. It does not make
-arbitrary custom menus navigable, add pet/interact actions to cat mods, or
-rewrite existing prompt labels; those require UI-specific or mod-specific
-adapters and in-game validation.
+phone `ScrollRect` with either analog stick and uses D-pad scrolling only when
+no phone control is selected. With a selected phone control, D-pad input is
+delegated to the game's UI navigation to avoid an extra scroll moving items
+out from under focus. S1CORE does not select or click phone icons, repair
+missing UI navigation links, make arbitrary custom menus navigable, add
+pet/interact actions to cat mods, or rewrite existing prompt labels; those
+require UI-specific or mod-specific adapters and in-game validation.
 
 The updated issue #2 log confirms that the opt-in `LandVehicle.Awake`
 diagnostic captured `supercar(Clone)` and preserved its exception. It still

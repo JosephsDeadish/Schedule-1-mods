@@ -9,6 +9,8 @@ internal static class ControllerScrollMath
     internal static bool HasVerticalInput(float stickY, bool upPressed, bool downPressed)
         => upPressed || downPressed || Math.Abs(stickY) > StickDeadZone;
 
+    internal static bool HasAnalogInput(float stickY) => Math.Abs(stickY) > StickDeadZone;
+
     internal static float Advance(float normalizedPosition, float stickY, bool upPressed, bool downPressed, float deltaTime)
     {
         float delta = 0;
