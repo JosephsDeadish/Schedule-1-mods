@@ -22,11 +22,14 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
+    private MelonPreferences_Entry<bool> detectMainThreadStalls = null!;
+    private MelonPreferences_Entry<int> mainThreadStallThresholdMs = null!;
     private bool runtimeInitialized;
     private bool vehicleDiagnosticAttempted;
     private bool frameTimeWarningLogged;
     private bool frameRateWarningLogged;
     private bool controllerWarningLogged;
+    private bool stallWatchdogWarningLogged;
     private bool? lastLoggedCapEnabled;
     private int lastLoggedFrameRate;
     private Func<int>? getFrameRate;
@@ -42,6 +45,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
     private OnFootBodyViewController? onFootBodyView;
+    private MainThreadStallWatchdog? mainThreadStallWatchdog;
     private Action<int?>? beforeVehicleEntry;
     private Action<string>? onFootHandoffLogger;
 
@@ -71,6 +75,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
             "On-foot first-person body view (experimental)",
             "Show the local avatar body and hide its head only on foot in the default camera mode. Off by default; restores only state it still owns.");
+        detectMainThreadStalls = CreatePreference(preferences, legacyPreferences, "DetectMainThreadStalls", false,
+            "Detect main-thread stalls", "Use a lightweight managed watchdog to detect missed Unity Update heartbeats. Reports are logged after the main thread resumes.");
+        mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
+            "Main-thread stall threshold (ms)", "Minimum delay without an S1CORE Update heartbeat before the watchdog records a stall.");
         runtimeInitialized = true;
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
@@ -154,6 +162,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
+        SettingsMenuIntegration.Toggle(ModName, "Detect main-thread stalls", detectMainThreadStalls);
+        SettingsMenuIntegration.Slider(ModName, "Main-thread stall threshold (ms)", mainThreadStallThresholdMs, 250, 5000);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log compatibility frameworks", "Report", LogCompatibilityFrameworks);
@@ -171,6 +181,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         if (!runtimeInitialized)
             return;
+
+        UpdateMainThreadStallWatchdog();
 
         if (!onUpdateProfiler.Begin(profileOnUpdate.Value, out long startedAt))
         {
@@ -284,6 +296,42 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
     }
 
+    private void UpdateMainThreadStallWatchdog()
+    {
+        if (!detectMainThreadStalls.Value)
+        {
+            mainThreadStallWatchdog?.Dispose();
+            mainThreadStallWatchdog = null;
+            return;
+        }
+
+        int threshold = Math.Clamp(mainThreadStallThresholdMs.Value, 250, 5000);
+        if (mainThreadStallWatchdog == null
+            || mainThreadStallWatchdog.ThresholdMilliseconds != threshold)
+        {
+            mainThreadStallWatchdog?.Dispose();
+            try
+            {
+                mainThreadStallWatchdog = new MainThreadStallWatchdog(threshold);
+            }
+            catch (Exception ex)
+            {
+                detectMainThreadStalls.Value = false;
+                if (!stallWatchdogWarningLogged)
+                {
+                    stallWatchdogWarningLogged = true;
+                    LoggerInstance.Warning($"Main-thread stall watchdog unavailable: {ex.GetType().Name}: {ex.Message}");
+                }
+                return;
+            }
+        }
+
+        if (mainThreadStallWatchdog.TryTakeStall(out double elapsedMilliseconds))
+            LoggerInstance.Warning($"Main-thread stall detected: no S1CORE Update heartbeat for at least {threshold} ms; elapsed interval observed after recovery was {elapsedMilliseconds:F0} ms. The watchdog used no Unity/game APIs and cannot identify the cause.");
+
+        mainThreadStallWatchdog.Pulse();
+    }
+
     private float GetFrameTimeSafely()
     {
         if (getFrameTime == null)
@@ -319,6 +367,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        mainThreadStallWatchdog?.Dispose();
+        mainThreadStallWatchdog = null;
         onFootBodyView?.Reset();
         OnFootBodyViewVehicleHandoff.Clear();
         RestoreCap();

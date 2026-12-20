@@ -358,6 +358,7 @@ ControllerCompatibilityTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();
+MainThreadStallWatchdogTests.Run();
 OnFootBodyViewChecks.Run();
 OnFootBodyViewRuntimeTests.Run();
 

@@ -21,6 +21,13 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   respectively. It reports process-wide managed GC collection counts and an
   approximate managed heap size, not per-mod costs or GC pause times. Samples
   reset when monitoring stops or the spike threshold changes.
+- Optional **Detect main-thread stalls**, off by default, uses a managed
+  background watchdog to detect when the Unity `Update` heartbeat is delayed
+  beyond the configured threshold. The worker does not access Unity/game APIs;
+  it queues a report that is logged on the main thread after it resumes. A
+  debugger pause, startup/load work, or other intentional blocking can look
+  like a stall, and the watchdog cannot identify the cause or log while the
+  main thread remains blocked.
 - The same report classifies the most recent 6,000 observed frame intervals
   into minor (16.67–<50 ms), major (50–<100 ms), severe (100–<500 ms), freeze
   (500–<1,000 ms), and critical freeze (1,000 ms or more), and reports P95,
