@@ -16,6 +16,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         try
         {
             RunSelectedHierarchyChecks();
+            RunStickChecks();
             RunAccessorChecks();
             RunEmptySearchBackoffChecks();
         }
@@ -129,6 +130,32 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(second.Writes == 2 && Math.Abs(second.verticalNormalizedPosition - 0.5f) < 0.0001f,
             "Changed hierarchy names and gamepad input must be read live.");
+    }
+
+    private static void RunStickChecks()
+    {
+        var pad = new Gamepad();
+        pad.leftStick.value = new FakeVector { y = 0.3f };
+        pad.rightStick.value = new FakeVector { y = -0.8f };
+        Gamepad.current = pad;
+        var rect = new UnityEngine.UI.ScrollRect();
+        rect.gameObject.transform.Component = rect;
+        var child = new UnityEngine.GameObject();
+        child.transform.parent = rect.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = child
+        };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        scroller.Tick(true, 0.1f);
+        Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.38f) < 0.0001f,
+            "The more strongly deflected right stick must scroll the selected phone list.");
+
+        pad.rightStick.value = new FakeVector();
+        scroller.Tick(true, 0.1f);
+        Check(rect.Writes == 2 && Math.Abs(rect.verticalNormalizedPosition - 0.425f) < 0.0001f,
+            "The left stick must continue to scroll when it is the active stick.");
     }
 
     private static void RunAccessorChecks()

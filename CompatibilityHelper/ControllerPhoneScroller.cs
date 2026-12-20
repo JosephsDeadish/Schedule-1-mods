@@ -223,17 +223,22 @@ internal sealed class ControllerPhoneScroller
         object? dpad = ReadProperty(gamepad, "dpad");
         upPressed = ReadPressed(ReadProperty(dpad, "up"));
         downPressed = ReadPressed(ReadProperty(dpad, "down"));
-        object? stick = ReadProperty(gamepad, "leftStick");
-        object? vector = null;
-        if (stick != null)
-        {
-            Type type = stick.GetType();
-            if (!stickReadMethods.TryGetValue(type, out MethodInfo? method))
-                stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
-            vector = method?.Invoke(stick, null);
-        }
+        float leftStickY = ReadStickY(ReadProperty(gamepad, "leftStick"));
+        float rightStickY = ReadStickY(ReadProperty(gamepad, "rightStick"));
+        stickY = Math.Abs(rightStickY) > Math.Abs(leftStickY) ? rightStickY : leftStickY;
+    }
+
+    private float ReadStickY(object? stick)
+    {
+        if (stick == null)
+        return 0;
+
+        Type type = stick.GetType();
+        if (!stickReadMethods.TryGetValue(type, out MethodInfo? method))
+        stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
+        object? vector = method?.Invoke(stick, null);
         object? yValue = ReadVectorY(vector);
-        stickY = yValue is float value ? value : 0;
+        return yValue is float value ? value : 0;
     }
 
     private object? ReadVectorY(object? vector)

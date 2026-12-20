@@ -14,6 +14,7 @@ public class Gamepad
     public static Gamepad? current { get; set; }
     public FakeDpad dpad { get; set; } = new();
     public FakeStick leftStick { get; set; } = new();
+    public FakeStick rightStick { get; set; } = new();
 }
 
 public class FakeDpad
