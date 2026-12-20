@@ -53,9 +53,12 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
     private Action<int?>? beforeVehicleEntry;
     private Action<string>? onFootHandoffLogger;
+    private CooperativeWorkExecutor? harmonyScan;
 
     public override void OnInitializeMelon()
     {
+        harmonyScan = new CooperativeWorkExecutor(32, TimeSpan.FromMilliseconds(2),
+            ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
@@ -197,6 +200,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
+            mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
+            harmonyScan?.Tick();
         }
         finally
         {
@@ -408,6 +413,9 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        runtimeInitialized = false;
+        harmonyScan?.Cancel();
+        harmonyScan = null;
         mainThreadStallWatchdog?.Dispose();
         mainThreadStallWatchdog = null;
         onFootBodyView?.Reset();
@@ -458,122 +466,167 @@ public sealed class CompatibilityHelperMod : MelonMod
         finally { vSyncOverride?.Restore(); }
     }
 
-    private void LogOverlappingPatches()
+    private void LogOverlappingPatches() => StartHarmonyScan("overlap", ScanHarmony("overlap"));
+    private void LogDuplicatePatches() => StartHarmonyScan("duplicate", ScanHarmony("duplicate"));
+    private void LogPatchSnapshot() => StartHarmonyScan("snapshot", ScanHarmony("snapshot"));
+
+    private void StartHarmonyScan(string name, IEnumerable<object?> scan)
     {
-        var registeredOwners = MelonBase.RegisteredMelons
-            .Select(melon => new HarmonyPatchOwnerAttribution.RegisteredOwner(
-                melon.Info?.Name,
-                melon.Info?.Version,
-                melon.HarmonyInstance?.Id,
-                melon.MelonAssembly?.Assembly))
-            .ToArray();
+        if (harmonyScan == null || !harmonyScan.TryStart(scan.GetEnumerator()))
+        {
+            LoggerInstance.Msg($"Harmony {name} scan not started: another Harmony scan is already running or S1CORE is shutting down.");
+            return;
+        }
+        LoggerInstance.Msg($"Harmony {name} scan started; results will be logged over multiple frames.");
+    }
+
+    private IEnumerable<object?> ScanHarmony(string mode)
+    {
+        var ownersById = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var ownersByAssembly = new Dictionary<System.Reflection.Assembly, HashSet<string>>();
+        if (mode == "overlap")
+        {
+            var melons = MelonBase.RegisteredMelons.ToArray();
+            yield return null;
+            foreach (var melon in melons)
+            {
+                string name = string.IsNullOrWhiteSpace(melon.Info?.Name) ? "(unnamed Melon)" : melon.Info.Name.Trim();
+                if (!string.IsNullOrWhiteSpace(melon.Info?.Version))
+                    name += " " + melon.Info.Version.Trim();
+                string? id = melon.HarmonyInstance?.Id;
+                var assembly = melon.MelonAssembly?.Assembly;
+                if (id != null)
+                {
+                    if (!ownersById.TryGetValue(id, out var names))
+                        ownersById[id] = names = new HashSet<string>(StringComparer.Ordinal);
+                    names.Add(name);
+                }
+                if (assembly != null)
+                {
+                    if (!ownersByAssembly.TryGetValue(assembly, out var names))
+                        ownersByAssembly[assembly] = names = new HashSet<string>(StringComparer.Ordinal);
+                    names.Add(name);
+                }
+                yield return null;
+            }
+        }
+        if (mode == "snapshot")
+        {
+            LoggerInstance.Msg("Harmony patch snapshot: current registrations only; a listed patch is not necessarily faulty. No patches are changed.");
+            yield return null;
+        }
+
         int count = 0;
-        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
+        int errors = 0;
+        var targets = HarmonyLib.Harmony.GetAllPatchedMethods().ToArray();
+        yield return null;
+        foreach (var target in targets)
         {
-            var patches = HarmonyLib.Harmony.GetPatchInfo(method);
-            if (patches == null || patches.Owners.Count < 2)
-                continue;
-
-            LoggerInstance.Msg($"Shared patch target: {method.DeclaringType?.FullName}.{method}");
-            LogPatchOwners("prefix", patches.Prefixes, registeredOwners);
-            LogPatchOwners("postfix", patches.Postfixes, registeredOwners);
-            LogPatchOwners("transpiler", patches.Transpilers, registeredOwners);
-            LogPatchOwners("finalizer", patches.Finalizers, registeredOwners);
-            count++;
-        }
-
-        LoggerInstance.Msg($"Harmony scan complete: {count} shared targets. Shared targets are not necessarily conflicts.");
-    }
-
-    private void LogPatchOwners(
-        string category,
-        IEnumerable<HarmonyLib.Patch> patches,
-        IReadOnlyCollection<HarmonyPatchOwnerAttribution.RegisteredOwner> registeredOwners)
-    {
-        foreach (var group in patches
-            .GroupBy(patch => (Owner: patch.owner, Assembly: patch.PatchMethod.DeclaringType?.Assembly))
-            .OrderBy(group => group.Key.Owner, StringComparer.Ordinal)
-            .ThenBy(group => group.Key.Assembly?.FullName, StringComparer.Ordinal))
-        {
-            var names = group.Select(patch => patch.PatchMethod.DeclaringType?.FullName + "." + patch.PatchMethod.Name);
-            string owner = HarmonyPatchOwnerAttribution.Format(group.Key.Owner, group.Key.Assembly, registeredOwners);
-            LoggerInstance.Msg($"  {category} | {owner}: {string.Join(", ", names)}");
-        }
-    }
-
-    private void LogDuplicatePatches()
-    {
-        int duplicates = 0;
-        foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
-        {
-            var patches = HarmonyLib.Harmony.GetPatchInfo(method);
+            HarmonyLib.Patches? patches = null;
+            try { patches = HarmonyLib.Harmony.GetPatchInfo(target); }
+            catch (Exception ex)
+            {
+                errors++;
+                LoggerInstance.Warning($"Could not inspect a Harmony target: {ex.GetType().Name}: {ex.Message}");
+            }
+            yield return null;
             if (patches == null)
                 continue;
 
-            duplicates += LogDuplicates(method, "prefix", patches.Prefixes);
-            duplicates += LogDuplicates(method, "postfix", patches.Postfixes);
-            duplicates += LogDuplicates(method, "transpiler", patches.Transpilers);
-            duplicates += LogDuplicates(method, "finalizer", patches.Finalizers);
-        }
-
-        LoggerInstance.Msg($"Duplicate Harmony scan complete: {duplicates} repeated registrations. Repeats may be intentional; no patches were changed.");
-    }
-
-    private void LogPatchSnapshot()
-    {
-        LoggerInstance.Msg("Harmony patch snapshot: current registrations only; a listed patch is not necessarily faulty. No patches are changed.");
-        int targets = 0;
-        int errors = 0;
-        try
-        {
-            foreach (var target in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
+            if (mode == "snapshot")
             {
-                try
+                count++;
+                LoggerInstance.Msg($"  Target: {target.DeclaringType?.FullName}.{target} | assembly: {target.DeclaringType?.Assembly.GetName().Name ?? "(unknown)"}");
+                yield return null;
+                foreach (var (category, entries) in PatchCategories(patches, true))
+                    foreach (var patch in entries)
+                    {
+                        LoggerInstance.Msg(PatchSnapshotFormatting.Format(category, patch.owner, patch.PatchMethod, patch.priority, patch.index, patch.before, patch.after));
+                        yield return null;
+                    }
+            }
+            else if (mode == "duplicate")
+            {
+                foreach (var (category, entries) in PatchCategories(patches, false))
                 {
-                    var patches = HarmonyLib.Harmony.GetPatchInfo(target);
-                    if (patches == null)
-                        continue;
-
-                    targets++;
-                    LoggerInstance.Msg($"  Target: {target.DeclaringType?.FullName}.{target} | assembly: {target.DeclaringType?.Assembly.GetName().Name ?? "(unknown)"}");
-                    LogSnapshotPatches("prefix", patches.Prefixes);
-                    LogSnapshotPatches("postfix", patches.Postfixes);
-                    LogSnapshotPatches("transpiler", patches.Transpilers);
-                    LogSnapshotPatches("finalizer", patches.Finalizers);
-                    LogSnapshotPatches("IL manipulator", patches.ILManipulators);
-                }
-                catch (Exception ex)
-                {
-                    errors++;
-                    LoggerInstance.Warning($"Could not inspect a Harmony target: {ex.GetType().Name}: {ex.Message}");
+                    var groups = new DuplicatePatchCounter<(string, System.Reflection.MethodInfo)>();
+                    foreach (var patch in entries)
+                    {
+                        var key = (patch.owner, patch.PatchMethod);
+                        groups.Add(key);
+                        yield return null;
+                    }
+                    foreach (var group in groups.Groups)
+                    {
+                        if (group.Value > 1)
+                        {
+                            LoggerInstance.Msg($"Possible duplicate {category}: target {target.DeclaringType?.FullName}.{target} | owner {group.Key.Item1} | patch {group.Key.Item2} | registrations {group.Value}");
+                            count++;
+                        }
+                        yield return null;
+                    }
                 }
             }
-            LoggerInstance.Msg($"Harmony patch snapshot complete: {targets} targets, {errors} inspection errors. Registrations may change during capture; non-Harmony detours are not included.");
+            else
+            {
+                var owners = new HashSet<string>();
+                var registrations = new List<(string Category, HarmonyLib.Patch Patch)>();
+                foreach (var (category, entries) in PatchCategories(patches, true))
+                    foreach (var patch in entries)
+                    {
+                        owners.Add(patch.owner);
+                        if (category != "IL manipulator")
+                            registrations.Add((category, patch));
+                        yield return null;
+                    }
+                if (owners.Count < 2)
+                    continue;
+
+                count++;
+                LoggerInstance.Msg($"Shared patch target: {target.DeclaringType?.FullName}.{target}");
+                yield return null;
+                foreach (var (category, patch) in registrations)
+                {
+                    var method = patch.PatchMethod;
+                    LoggerInstance.Msg($"  {category} | {patch.owner}: {method.DeclaringType?.FullName}.{method.Name}");
+                    yield return null;
+                    if (patch.owner != null && ownersById.TryGetValue(patch.owner, out var idMatches))
+                    {
+                        foreach (var name in idMatches)
+                        {
+                            LoggerInstance.Msg($"    loader Harmony ID: {name}");
+                            yield return null;
+                        }
+                    }
+                    var assembly = method.DeclaringType?.Assembly;
+                    if (assembly != null && ownersByAssembly.TryGetValue(assembly, out var assemblyMatches))
+                    {
+                        foreach (var name in assemblyMatches)
+                        {
+                            LoggerInstance.Msg($"    registered Melon assembly match: {name}");
+                            yield return null;
+                        }
+                    }
+                }
+            }
         }
-        catch (Exception ex)
-        {
-            LoggerInstance.Warning($"Harmony patch snapshot incomplete: {ex.GetType().Name}: {ex.Message}");
-        }
+
+        if (mode == "snapshot")
+            LoggerInstance.Msg($"Harmony patch snapshot complete: {count} targets, {errors} inspection errors. Registrations may change during capture; non-Harmony detours are not included.");
+        else if (mode == "duplicate")
+            LoggerInstance.Msg($"Duplicate Harmony scan complete: {count} repeated registrations, {errors} inspection errors. Repeats may be intentional; no patches were changed.");
+        else
+            LoggerInstance.Msg($"Harmony scan complete: {count} shared targets, {errors} inspection errors. Shared targets are not necessarily conflicts.");
     }
 
-    private void LogSnapshotPatches(string category, IEnumerable<HarmonyLib.Patch> patches)
+    private static IEnumerable<(string Category, IEnumerable<HarmonyLib.Patch> Entries)> PatchCategories(HarmonyLib.Patches patches, bool includeManipulators)
     {
-        foreach (var patch in patches)
-        {
-            var method = patch.PatchMethod;
-            LoggerInstance.Msg(PatchSnapshotFormatting.Format(category, patch.owner, method, patch.priority, patch.index, patch.before, patch.after));
-        }
-    }
-
-    private int LogDuplicates(System.Reflection.MethodBase target, string category, IEnumerable<HarmonyLib.Patch> patches)
-    {
-        int duplicates = 0;
-        foreach (var group in patches.GroupBy(patch => (patch.owner, patch.PatchMethod)).Where(group => group.Count() > 1))
-        {
-            LoggerInstance.Msg($"Possible duplicate {category}: target {target.DeclaringType?.FullName}.{target} | owner {group.Key.owner} | patch {group.Key.PatchMethod} | registrations {group.Count()}");
-            duplicates++;
-        }
-        return duplicates;
+        yield return ("prefix", patches.Prefixes);
+        yield return ("postfix", patches.Postfixes);
+        yield return ("transpiler", patches.Transpilers);
+        yield return ("finalizer", patches.Finalizers);
+        if (includeManipulators)
+            yield return ("IL manipulator", patches.ILManipulators);
     }
 
     private void LogLoadedMelons()

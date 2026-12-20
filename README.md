@@ -144,6 +144,13 @@ Horizontal-only controller input does not trigger a phone-list search, and
 the selected phone list is used without searching all UI objects. Fallback
 searches request active objects only. Cached fallback lists expire while idle
 and are refreshed on the next scroll input.
+While vertical input remains held and no eligible list is found, fallback
+searches back off from 0.5 to 1 to 2 seconds of accumulated frame time,
+clamped to at most 0.1 seconds per frame. Thus a newly opened, unselected phone
+may wait up to two accumulated seconds for discovery, or longer in wall-clock
+time below 10 FPS. Releasing input or disconnecting resets the backoff, so fresh
+input after an empty fallback searches immediately; finding a target or
+selecting one also resets it.
 If phone scrolling encounters an exception, retries are delayed with a bounded
 backoff; disabling and re-enabling the setting retries immediately.
 
@@ -164,6 +171,18 @@ Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
 targets or duplicate registrations, **Snapshot** to log Harmony targets,
 or **Report** beside **Log loaded mods and plugins** to list loaded mods.
+Harmony scans run cooperatively on the main thread over successive updates,
+including individual registrations and output lines on heavily patched targets.
+Only one scan can run at a time; pressing any scan button while one is running
+does not queue or restart it. Shutdown cancels the active scan. Start, completion,
+and failures are reported in the log. The output is non-atomic: registrations
+can change during a scan, and an enumeration failure can leave a partial report.
+Each update attempts at most 32 work steps and checks a 2 ms time target between
+steps; this is **not a hard time limit**. Harmony's initial
+`GetAllPatchedMethods().ToArray()` target snapshot, the registered-Melon
+snapshot, and Harmony's own per-target inspection or
+sorting/grouping, as well as an individual iterator `MoveNext`, formatting, or
+log call, are indivisible and may exceed the target. Native work is not split.
 Select **Report** beside **Log compatibility frameworks** to inventory the
 recognized frameworks. These reports do not detect failed loads or verify
 compatibility; check the loader log for load failures.

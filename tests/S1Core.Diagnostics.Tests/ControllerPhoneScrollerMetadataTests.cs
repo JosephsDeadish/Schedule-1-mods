@@ -17,6 +17,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         {
             RunSelectedHierarchyChecks();
             RunAccessorChecks();
+            RunEmptySearchBackoffChecks();
         }
         finally
         {
@@ -28,6 +29,47 @@ internal static class ControllerPhoneScrollerMetadataTests
             UnityEngine.Object.IncludeInactive = oldIncludeInactive;
         }
         Console.WriteLine("Controller phone UI metadata checks passed.");
+    }
+
+    private static void RunEmptySearchBackoffChecks()
+    {
+        var pad = new Gamepad();
+        pad.leftStick.value = new FakeVector { y = 1 };
+        Gamepad.current = pad;
+        UnityEngine.EventSystems.EventSystem.current = null;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        UnityEngine.Object.ThrowOnSearch = false;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        for (int i = 0; i < 51; i++)
+            scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount <= 4 && UnityEngine.Object.SearchCount >= 3,
+            "Held input without a phone list must back off scene-wide searches.");
+
+        int searches = UnityEngine.Object.SearchCount;
+        var selected = new UnityEngine.UI.ScrollRect();
+        selected.gameObject.transform.Component = selected;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = selected.gameObject
+        };
+        scroller.Tick(true, 0.1f);
+        Check(selected.Writes == 1 && UnityEngine.Object.SearchCount == searches,
+            "A selected phone list must bypass fallback backoff immediately.");
+        UnityEngine.EventSystems.EventSystem.current = null;
+        scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount == searches + 1,
+            "Losing selection after a selected phone list must refresh the fallback immediately.");
+        searches = UnityEngine.Object.SearchCount;
+        var rect = new UnityEngine.UI.ScrollRect();
+        UnityEngine.Object.Objects = new object[] { rect };
+        pad.leftStick.value = new FakeVector();
+        scroller.Tick(true, 0.1f);
+        pad.leftStick.value = new FakeVector { y = 1 };
+        scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount == searches + 1 && rect.Writes == 1,
+            "Fresh controller input must immediately discover and scroll a newly opened phone list.");
     }
 
     private static void RunSelectedHierarchyChecks()
@@ -103,8 +145,14 @@ internal static class ControllerPhoneScrollerMetadataTests
 
         Check(ReferenceEquals(Invoke(typed), first) && typed.GenericCalls == 0,
             "The typed GetComponent overload must take precedence.");
+        IDictionary componentCache = Cache(scroller, "getComponentMethods");
+        object cachedAccessor = componentCache[(typeof(TypedTransform), typeof(UnityEngine.UI.ScrollRect))]!;
+        object? arguments = cachedAccessor.GetType().GetField("Item2")!.GetValue(cachedAccessor);
         typed.Component = second;
         Check(ReferenceEquals(Invoke(typed), second), "Typed component results must not be cached.");
+        cachedAccessor = componentCache[(typeof(TypedTransform), typeof(UnityEngine.UI.ScrollRect))]!;
+        Check(ReferenceEquals(arguments, cachedAccessor.GetType().GetField("Item2")!.GetValue(cachedAccessor)),
+            "Repeated component lookups must reuse reflection arguments.");
         Check(ReferenceEquals(Invoke(generic), first), "Generic-only GetComponent must work.");
         generic.Component = second;
         Check(ReferenceEquals(Invoke(generic), second), "Generic component results must not be cached.");
@@ -112,6 +160,9 @@ internal static class ControllerPhoneScrollerMetadataTests
             "Missing GetComponent methods must be harmless.");
         Check(Cache(scroller, "getComponentMethods").Count == 3,
             "Typed, generic and missing methods must be cached separately by runtime type.");
+        object? otherGeneric = getComponent.Invoke(scroller, new object?[] { generic, typeof(string) });
+        Check(ReferenceEquals(otherGeneric, second) && generic.LastType == typeof(string),
+            "Generic accessors must be cached separately for each requested component type.");
 
         MethodInfo readProperty = typeof(ControllerPhoneScroller).GetMethod("ReadProperty",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -147,7 +198,12 @@ internal static class ControllerPhoneScrollerMetadataTests
     private sealed class GenericTransform
     {
         public object? Component { get; set; }
-        public object? GetComponent<T>() => Component;
+        public Type? LastType { get; private set; }
+        public object? GetComponent<T>()
+        {
+            LastType = typeof(T);
+            return Component;
+        }
     }
 
     private sealed class MissingTransform { }

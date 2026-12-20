@@ -36,6 +36,7 @@ Console.WriteLine("Frame statistics checks passed.");
 FrameStatisticsScratchTests.Run();
 FrameStatisticsStallTests.Run();
 ManagedMemoryDiagnosticsTests.Run();
+CooperativeHarmonyTests.Run();
 
 int targetFrameRate = 60;
 int capWrites = 0;

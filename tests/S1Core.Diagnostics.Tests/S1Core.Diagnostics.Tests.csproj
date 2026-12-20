@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../CompatibilityHelper/FrameStatistics.cs" Link="FrameStatistics.cs" />
     <Compile Include="../../CompatibilityHelper/HarmonyPatchOwnerAttribution.cs" Link="HarmonyPatchOwnerAttribution.cs" />
+    <Compile Include="../../CompatibilityHelper/CooperativeWorkExecutor.cs" Link="CooperativeWorkExecutor.cs" />
     <Compile Include="../../CompatibilityHelper/OnUpdateProfiler.cs" Link="OnUpdateProfiler.cs" />
     <Compile Include="../../CompatibilityHelper/ManagedMemoryDiagnostics.cs" Link="ManagedMemoryDiagnostics.cs" />
     <Compile Include="../../CompatibilityHelper/MainThreadStallWatchdog.cs" Link="MainThreadStallWatchdog.cs" />

@@ -10,7 +10,7 @@ internal sealed class ControllerPhoneScroller
     private readonly Dictionary<(Type Type, string Name, bool InstanceOnly), PropertyInfo?> properties = new();
     private readonly Dictionary<Type, MethodInfo?> stickReadMethods = new();
     private readonly Dictionary<Type, FieldInfo?> vectorYFields = new();
-    private readonly Dictionary<Type, (MethodInfo? Method, bool Typed)> getComponentMethods = new();
+    private readonly Dictionary<(Type Transform, Type Component), (MethodInfo? Method, object[]? Arguments)> getComponentMethods = new();
     private readonly AssemblyAwareCache<PropertyInfo> currentGamepad;
     private readonly AssemblyAwareCache<Type> scrollRectType;
     private readonly AssemblyAwareCache<MethodInfo> findScrollRects;
@@ -18,7 +18,10 @@ internal sealed class ControllerPhoneScroller
     private float rescanTimer;
     private float retryTimer;
     private float retryDelay = 0.5f;
+    private float emptySearchDelay = 0.5f;
     private bool hasScanned;
+    private bool hadVerticalInput;
+    private bool fallbackHasNoTarget;
     private bool warned;
     private PropertyInfo? eventSystemCurrent;
     private bool eventSystemCurrentResolved;
@@ -44,7 +47,10 @@ internal sealed class ControllerPhoneScroller
             rescanTimer = 0;
             retryTimer = 0;
             retryDelay = 0.5f;
+            emptySearchDelay = 0.5f;
             hasScanned = false;
+            hadVerticalInput = false;
+            fallbackHasNoTarget = false;
             return;
         }
 
@@ -61,12 +67,19 @@ internal sealed class ControllerPhoneScroller
 
             object? gamepad = currentGamepad.Value?.GetValue(null);
             if (gamepad == null)
+            {
+                EndVerticalInput();
                 return;
+            }
 
             ReadScrollInput(gamepad, out float stickY, out bool upPressed, out bool downPressed);
             if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+            {
+                EndVerticalInput();
                 return;
+            }
 
+            hadVerticalInput = true;
             Scroll(stickY, upPressed, downPressed, elapsed);
             retryDelay = 0.5f;
         }
@@ -84,15 +97,43 @@ internal sealed class ControllerPhoneScroller
         }
     }
 
+    private void EndVerticalInput()
+    {
+        if (hadVerticalInput && fallbackHasNoTarget)
+        {
+            rescanTimer = 0;
+            emptySearchDelay = 0.5f;
+        }
+        hadVerticalInput = false;
+    }
+
     private void Scroll(float stickY, bool upPressed, bool downPressed, float elapsed)
     {
         object? target = FindSelectedPhoneScrollRect();
         if (target == null)
         {
+            bool refreshed = false;
             if (!hasScanned || rescanTimer <= 0)
+            {
                 RefreshScrollRects();
+                refreshed = true;
+            }
             target = FindOnlyPhoneScrollRect();
+            fallbackHasNoTarget = target == null;
+            if (refreshed && fallbackHasNoTarget)
+            {
+                rescanTimer = emptySearchDelay;
+                emptySearchDelay = Math.Min(emptySearchDelay * 2, 2f);
+            }
         }
+        else
+        {
+            if (fallbackHasNoTarget)
+                rescanTimer = 0;
+            fallbackHasNoTarget = false;
+        }
+        if (target != null)
+            emptySearchDelay = 0.5f;
         if (target == null)
             return;
 
@@ -241,10 +282,11 @@ internal sealed class ControllerPhoneScroller
             return null;
 
         Type type = transform.GetType();
-        if (!getComponentMethods.TryGetValue(type, out var accessor))
+        var key = (type, componentType);
+        if (!getComponentMethods.TryGetValue(key, out var accessor))
         {
             MethodInfo? method = type.GetMethod("GetComponent", new[] { typeof(Type) });
-            bool typed = method != null;
+            object[]? arguments = method == null ? null : new object[] { componentType };
             if (method == null)
             {
                 MethodInfo? genericMethod = type.GetMethods()
@@ -254,10 +296,10 @@ internal sealed class ControllerPhoneScroller
                         && candidate.GetParameters().Length == 0);
                 method = genericMethod?.MakeGenericMethod(componentType);
             }
-            getComponentMethods[type] = accessor = (method, typed);
+            getComponentMethods[key] = accessor = (method, arguments);
         }
 
-        return accessor.Method?.Invoke(transform, accessor.Typed ? new object[] { componentType } : null);
+        return accessor.Method?.Invoke(transform, accessor.Arguments);
     }
 
     internal static MethodInfo? FindObjectSearchMethod(Type? unityObject)
