@@ -12,33 +12,65 @@ internal static class ControllerActionRegistryTests
         using IDisposable registration = registry.Register(
             "Fixture Mod", "Driving", "Accelerate", () => pressed, () => calls++);
 
-        registry.Tick();
+        pressed = false;
+        registry.Tick(0.01f);
         registry.SetActiveContext("Building");
-        registry.Tick();
+        registry.Tick(0.01f);
         Check(calls == 0, "Actions must remain inactive until their context is selected.");
 
         registry.SetActiveContext("Driving");
-        registry.Tick();
-        Check(calls == 1, "The active context must dispatch its pressed action.");
+        registry.Tick(0.01f);
+        pressed = true;
+        registry.Tick(0.01f);
+        Check(calls == 1, "A press edge in the active context must dispatch once.");
 
         using IDisposable duplicate = registry.Register(
             "Fixture Mod", "Driving", "Accelerate", () => pressed, () => calls += 100);
-        registry.Tick();
-        Check(calls == 2 && warnings == 1, "Duplicate action IDs must not register twice.");
+        registry.Tick(0.01f);
+        Check(calls == 1 && warnings == 1, "Held input must not repeat a press action or dispatch duplicate IDs.");
 
         registration.Dispose();
-        registry.Tick();
-        Check(calls == 2, "Disposing a registration must remove its action.");
+        registry.Tick(0.01f);
+        Check(calls == 1, "Disposing a registration must remove its action.");
 
+        bool failurePressed = false;
         using IDisposable failing = registry.Register(
-            "Fixture Mod", "Driving", "Failing", () => true,
+            "Fixture Mod", "Driving", "Failing", () => failurePressed,
             () => throw new InvalidOperationException("stubbed action failure"));
         using IDisposable following = registry.Register(
-            "Fixture Mod", "Driving", "Following", () => true, () => calls++);
-        registry.Tick();
-        registry.Tick();
-        Check(calls == 4 && warnings == 2,
+            "Fixture Mod", "Driving", "Following", () => failurePressed, () => calls++);
+        registry.Tick(0.01f);
+        failurePressed = true;
+        registry.Tick(0.01f);
+        registry.Tick(0.01f);
+        Check(calls == 2 && warnings == 2,
             "A failing action must be disabled and must not block other registered actions.");
+
+        bool gesturePressed = false;
+        using IDisposable held = registry.Register(
+            "Fixture Mod", "Driving", "Held", () => gesturePressed, () => calls++, ControllerActionTrigger.Hold);
+        using IDisposable released = registry.Register(
+            "Fixture Mod", "Driving", "Released", () => gesturePressed, () => calls++, ControllerActionTrigger.Release);
+        using IDisposable doubleTap = registry.Register(
+            "Fixture Mod", "Driving", "DoubleTap", () => gesturePressed, () => calls++,
+            ControllerActionTrigger.DoubleTap, 0.25);
+        registry.Tick(0.01f);
+        gesturePressed = true;
+        registry.Tick(0.01f);
+        registry.Tick(0.01f);
+        Check(calls == 4, "Hold actions must repeat while pressed.");
+        gesturePressed = false;
+        registry.Tick(0.01f);
+        Check(calls == 5, "Release actions must dispatch on release and held actions must stop.");
+        gesturePressed = true;
+        registry.Tick(0.01f);
+        Check(calls == 7, "Double-tap actions must dispatch only after two presses within the configured window.");
+
+        registry.SetActiveContext("Building");
+        registry.Tick(0.01f);
+        registry.SetActiveContext("Driving");
+        registry.Tick(0.01f);
+        Check(calls == 7, "Changing context must reset gesture state without synthesizing input.");
         Console.WriteLine("Controller action registry checks passed.");
     }
 

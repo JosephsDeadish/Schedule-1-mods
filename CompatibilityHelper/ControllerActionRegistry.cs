@@ -1,4 +1,14 @@
+using System.Diagnostics;
+
 namespace CompatibilityHelper;
+
+public enum ControllerActionTrigger
+{
+    Press,
+    Hold,
+    Release,
+    DoubleTap
+}
 
 public sealed class ControllerActionRegistry
 {
@@ -6,6 +16,8 @@ public sealed class ControllerActionRegistry
     private readonly Dictionary<RegistrationKey, Entry> entries = new();
     private Action<string>? warningLogger;
     private string? activeContext;
+    private long lastTickTimestamp;
+    private double elapsedSeconds;
 
     public static ControllerActionRegistry Shared { get; } = new();
 
@@ -14,7 +26,9 @@ public sealed class ControllerActionRegistry
         string context,
         string action,
         Func<bool> isPressed,
-        Action invoke)
+        Action invoke,
+        ControllerActionTrigger trigger = ControllerActionTrigger.Press,
+        double doubleTapWindowSeconds = 0.3)
     {
         if (string.IsNullOrWhiteSpace(owner))
             throw new ArgumentException("An owner ID is required.", nameof(owner));
@@ -24,9 +38,15 @@ public sealed class ControllerActionRegistry
             throw new ArgumentException("An action ID is required.", nameof(action));
         ArgumentNullException.ThrowIfNull(isPressed);
         ArgumentNullException.ThrowIfNull(invoke);
+        if (!Enum.IsDefined(typeof(ControllerActionTrigger), trigger))
+            throw new ArgumentOutOfRangeException(nameof(trigger));
+        if (trigger == ControllerActionTrigger.DoubleTap
+            && (double.IsNaN(doubleTapWindowSeconds) || double.IsInfinity(doubleTapWindowSeconds)
+                || doubleTapWindowSeconds <= 0))
+            throw new ArgumentOutOfRangeException(nameof(doubleTapWindowSeconds));
 
         var key = new RegistrationKey(owner, context, action);
-        var entry = new Entry(key, isPressed, invoke);
+        var entry = new Entry(key, isPressed, invoke, trigger, doubleTapWindowSeconds);
         bool added;
         Action<string>? duplicateLogger = null;
         lock (sync)
@@ -49,7 +69,15 @@ public sealed class ControllerActionRegistry
     public void SetActiveContext(string? context)
     {
         lock (sync)
-            activeContext = string.IsNullOrWhiteSpace(context) ? null : context;
+        {
+            string? nextContext = string.IsNullOrWhiteSpace(context) ? null : context;
+            if (activeContext == nextContext)
+                return;
+
+            activeContext = nextContext;
+            foreach (Entry entry in entries.Values)
+                entry.ResetInputState();
+        }
     }
 
     internal void SetWarningLogger(Action<string> logger)
@@ -60,10 +88,22 @@ public sealed class ControllerActionRegistry
 
     internal void Tick()
     {
+        long now = Stopwatch.GetTimestamp();
+        long previous = Interlocked.Exchange(ref lastTickTimestamp, now);
+        float deltaTime = previous == 0
+            ? 0f
+            : (float)((now - previous) / (double)Stopwatch.Frequency);
+        Tick(deltaTime);
+    }
+
+    internal void Tick(float deltaTime)
+    {
         Entry[] activeEntries;
         string? context;
         lock (sync)
         {
+            if (!float.IsNaN(deltaTime) && !float.IsInfinity(deltaTime) && deltaTime > 0)
+                elapsedSeconds += deltaTime;
             context = activeContext;
             if (context == null)
                 return;
@@ -82,7 +122,58 @@ public sealed class ControllerActionRegistry
 
             try
             {
-                if (entry.IsPressed())
+                bool isPressed = entry.IsPressed();
+                bool invoke = false;
+                lock (sync)
+                {
+                    if (activeContext != context || entry.Faulted
+                        || !entries.TryGetValue(entry.Key, out Entry? current)
+                        || !ReferenceEquals(current, entry))
+                        continue;
+
+                    if (!entry.HasSampled)
+                    {
+                        entry.HasSampled = true;
+                        entry.WasPressed = isPressed;
+                        entry.ResetTap();
+                        continue;
+                    }
+
+                    bool pressedThisTick = isPressed && !entry.WasPressed;
+                    bool releasedThisTick = !isPressed && entry.WasPressed;
+                    entry.WasPressed = isPressed;
+
+                    switch (entry.Trigger)
+                    {
+                        case ControllerActionTrigger.Press:
+                            invoke = pressedThisTick;
+                            break;
+                        case ControllerActionTrigger.Hold:
+                            invoke = isPressed;
+                            break;
+                        case ControllerActionTrigger.Release:
+                            invoke = releasedThisTick;
+                            break;
+                        case ControllerActionTrigger.DoubleTap:
+                            if (entry.TapPending
+                                && elapsedSeconds - entry.LastTapAt > entry.DoubleTapWindowSeconds)
+                                entry.ResetTap();
+                            if (pressedThisTick)
+                            {
+                                invoke = entry.TapPending;
+                                if (invoke)
+                                    entry.ResetTap();
+                                else
+                                {
+                                    entry.TapPending = true;
+                                    entry.LastTapAt = elapsedSeconds;
+                                }
+                            }
+                            break;
+                    }
+                }
+
+                if (invoke)
                     entry.Invoke();
             }
             catch (Exception ex)
@@ -112,17 +203,43 @@ public sealed class ControllerActionRegistry
 
     private sealed class Entry
     {
-        internal Entry(RegistrationKey key, Func<bool> isPressed, Action invoke)
+        internal Entry(
+            RegistrationKey key,
+            Func<bool> isPressed,
+            Action invoke,
+            ControllerActionTrigger trigger,
+            double doubleTapWindowSeconds)
         {
             Key = key;
             IsPressed = isPressed;
             Invoke = invoke;
+            Trigger = trigger;
+            DoubleTapWindowSeconds = doubleTapWindowSeconds;
         }
 
         internal RegistrationKey Key { get; }
         internal Func<bool> IsPressed { get; }
         internal Action Invoke { get; }
+        internal ControllerActionTrigger Trigger { get; }
+        internal double DoubleTapWindowSeconds { get; }
+        internal bool HasSampled { get; set; }
+        internal bool WasPressed { get; set; }
+        internal bool TapPending { get; set; }
+        internal double LastTapAt { get; set; }
         internal bool Faulted { get; set; }
+
+        internal void ResetTap()
+        {
+            TapPending = false;
+            LastTapAt = 0;
+        }
+
+        internal void ResetInputState()
+        {
+            HasSampled = false;
+            WasPressed = false;
+            ResetTap();
+        }
     }
 
     private sealed class Registration : IDisposable

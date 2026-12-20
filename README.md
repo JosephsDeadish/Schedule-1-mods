@@ -166,10 +166,11 @@ gamepad-action predicate and callback under an owner, action ID, and context,
 then select the current context with `SetActiveContext`. S1CORE dispatches only
 the selected context during `OnUpdate`; registrations are disposable, duplicate
 owner/context/action IDs are ignored, and a throwing registration is disabled
-without stopping other actions. The registry does not create bindings, discover
-contexts, or adapt keyboard-only mods; integrations remain responsible for
-providing gamepad-aware predicates and selecting contexts when game state
-changes.
+without stopping other actions. Actions can be configured for press, held,
+release, or double-tap triggers; double-tap timing uses elapsed wall-clock time.
+The registry does not create bindings, discover contexts, or adapt keyboard-only
+mods; integrations remain responsible for providing gamepad-aware predicates
+and selecting contexts when game state changes.
 
 At startup S1CORE also performs a cooperative, cached scan of methods and
 metadata in registered MelonLoader mod/plugin assemblies for common legacy
