@@ -386,6 +386,16 @@ if it changed that setting.
 
 ### Chassis controller and performance settings
 
+The optional **Chassis controller horn** setting maps Xbox `X` /
+PlayStation `Square` (Unity Input System `buttonWest`) to Chassis' public
+`ChassisApi.Honk` action. It is off by default, fires once per press, and only
+acts while the local player is the driver's seat occupant, vehicle input is
+accepted, and the game is not in text-entry mode. This intentionally uses
+Chassis' public one-shot horn API rather than emulating its private held-horn
+state; holding the button does not produce a continuous horn. The adapter only
+supports Chassis versions exposing the verified `Chassis.Api.ChassisApi.Honk`
+signature.
+
 The published Chassis 1.15.2 source has its own controller bindings for
 first-person view, left and right indicators, and ignition. Under `[Chassis]`
 in `UserData/MelonPreferences.cfg`, the respective entries are

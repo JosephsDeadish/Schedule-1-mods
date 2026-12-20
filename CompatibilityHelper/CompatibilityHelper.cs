@@ -22,6 +22,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
+    private MelonPreferences_Entry<bool> controllerChassisHorn = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
     private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
@@ -93,6 +94,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or either analog stick.");
         controllerInkubatorRotation = CreatePreference(preferences, legacyPreferences, "ControllerInkubatorRotation", false,
             "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
+        controllerChassisHorn = CreatePreference(preferences, legacyPreferences, "ControllerChassisHorn", false,
+            "Chassis controller horn", "Use the Xbox X / PlayStation Square button for a one-shot Chassis horn while driving.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
@@ -195,6 +198,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", controllerInkubatorRotation);
+        SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", controllerChassisHorn);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
         SettingsMenuIntegration.Slider(ModName, "First-person camera height offset (cm)", firstPersonCameraVerticalOffset, -25, 25);
@@ -243,6 +247,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void UpdateCore()
     {
         ExpansionMapMarkers.Tick();
+        ChassisControllerHorn.Tick(controllerChassisHorn.Value,
+            message => LoggerInstance.Warning(message));
         InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
         if (controllerInkubatorRotation.Value)
             InkubatorControllerRotation.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));

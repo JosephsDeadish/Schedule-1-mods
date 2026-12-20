@@ -405,6 +405,7 @@ FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
 ControllerActionRegistryTests.Run();
 FirstPersonSelfImpactGuardTests.Run();
+ChassisControllerHornTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();
