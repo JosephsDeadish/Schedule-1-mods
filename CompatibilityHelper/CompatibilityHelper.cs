@@ -26,6 +26,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private bool frameRateWarningLogged;
     private bool controllerWarningLogged;
     private bool firstPersonWarningLogged;
+    private bool? lastFirstPersonRequested;
+    private float firstPersonRetryTimer;
     private bool? lastLoggedCapEnabled;
     private int lastLoggedFrameRate;
     private Func<int>? getFrameRate;
@@ -169,19 +171,27 @@ public sealed class CompatibilityHelperMod : MelonMod
             }
         }
 
-        try
+        bool firstPersonRequested = startInFirstPerson.Value;
+        firstPersonRetryTimer -= Math.Clamp(deltaTime, 0, 0.1f);
+        if (firstPersonBridge != null
+            && (lastFirstPersonRequested != firstPersonRequested || firstPersonRetryTimer <= 0))
         {
-            bool? initialValue = firstPersonBridge?.Synchronize(startInFirstPerson.Value);
-            if (initialValue.HasValue)
-                startInFirstPerson.Value = initialValue.Value;
-        }
-        catch (Exception ex)
-        {
-            firstPersonBridge = null;
-            if (!firstPersonWarningLogged)
+            firstPersonRetryTimer = 2f;
+            lastFirstPersonRequested = firstPersonRequested;
+            try
             {
-                firstPersonWarningLogged = true;
-                LoggerInstance.Warning($"Chassis first-person preference integration unavailable: {ex.GetType().Name}: {ex.Message}");
+                bool? initialValue = firstPersonBridge.Synchronize(firstPersonRequested);
+                if (initialValue.HasValue)
+                    startInFirstPerson.Value = initialValue.Value;
+            }
+            catch (Exception ex)
+            {
+                firstPersonBridge = null;
+                if (!firstPersonWarningLogged)
+                {
+                    firstPersonWarningLogged = true;
+                    LoggerInstance.Warning($"Chassis first-person preference integration unavailable: {ex.GetType().Name}: {ex.Message}");
+                }
             }
         }
 

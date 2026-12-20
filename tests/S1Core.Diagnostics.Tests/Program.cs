@@ -82,8 +82,13 @@ Console.WriteLine("Preference migration checks passed.");
 
 bool? chassisPreference = true;
 bool chassisPreferenceChanged = false;
+int preferenceReadCount = 0;
 var firstPersonBridge = new OptionalPreferenceBridge(
-    () => chassisPreference,
+    () =>
+    {
+        preferenceReadCount++;
+        return chassisPreference;
+    },
     value =>
     {
         chassisPreference = value;
@@ -93,6 +98,10 @@ var firstPersonBridge = new OptionalPreferenceBridge(
     initialRequestedValue: false);
 Check(firstPersonBridge.Synchronize(false) == true && !chassisPreferenceChanged,
     "A new integration setting must inherit an existing Chassis preference.");
+firstPersonBridge.Synchronize(true);
+firstPersonBridge.Synchronize(true);
+Check(preferenceReadCount == 2,
+    "An unchanged setting must not repeatedly poll the optional mod preference.");
 var configuredFirstPersonBridge = new OptionalPreferenceBridge(
     () => chassisPreference,
     value =>
