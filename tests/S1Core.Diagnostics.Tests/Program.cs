@@ -123,6 +123,41 @@ Check(ControllerScrollMath.Advance(0.5f, 1, false, false, float.NaN) == 0.5f,
     "Invalid frame intervals must not cause phone scrolling.");
 Console.WriteLine("Controller phone scroll checks passed.");
 
+var scrollingPad = new UnityEngine.InputSystem.Gamepad();
+UnityEngine.InputSystem.Gamepad.current = scrollingPad;
+var scrollRect = new UnityEngine.UI.ScrollRect();
+scrollRect.gameObject.transform.Component = scrollRect;
+UnityEngine.Object.Objects = new object[] { scrollRect };
+UnityEngine.Object.SearchCount = 0;
+UnityEngine.EventSystems.EventSystem.current = new UnityEngine.EventSystems.EventSystem
+{
+    currentSelectedGameObject = scrollRect.gameObject
+};
+var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+scrollingPad.leftStick.value = new UnityEngine.InputSystem.FakeVector { x = 1 };
+scrollingPad.dpad.left.wasPressedThisFrame = true;
+scroller.Tick(true, 0.016f);
+Check(scrollRect.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+    "Horizontal-only controller input must not search for or scroll phone lists.");
+scrollingPad.dpad.left.wasPressedThisFrame = false;
+scrollingPad.leftStick.value = new UnityEngine.InputSystem.FakeVector { y = 1 };
+scroller.Tick(true, 0.016f);
+Check(scrollRect.Writes == 1 && UnityEngine.Object.SearchCount == 0,
+    "A selected phone list must scroll without a global search.");
+UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = null;
+scroller.Tick(true, 0.016f);
+Check(scrollRect.Writes == 2 && UnityEngine.Object.SearchCount == 1,
+    "An unselected phone list must use a fallback search.");
+scroller.Tick(true, 0.016f);
+Check(scrollRect.Writes == 3 && UnityEngine.Object.SearchCount == 1,
+    "The fallback search must be cached while scrolling.");
+scroller.Tick(false, 0.016f);
+scroller.Tick(true, 0.016f);
+Check(UnityEngine.Object.SearchCount == 2, "Re-enabling phone scrolling must refresh the fallback list.");
+UnityEngine.InputSystem.Gamepad.current = null;
+UnityEngine.EventSystems.EventSystem.current = null;
+Console.WriteLine("Controller phone scroller checks passed.");
+
 SettingsMenuIntegration.Invoke(typeof(FakeSettingsApi), "slider", "S1CORE", "FPS cap", new object(), 30, 240);
 Check(FakeSettingsApi.LastCall == "slider:S1CORE:FPS cap:30:240:False",
     "Optional UI integration must bind methods with optional trailing parameters.");

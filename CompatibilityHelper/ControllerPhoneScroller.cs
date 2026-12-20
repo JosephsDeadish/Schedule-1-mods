@@ -39,18 +39,19 @@ internal sealed class ControllerPhoneScroller
             if (gamepad == null)
                 return;
 
-            ReadScrollInput(gamepad, out float stickX, out float stickY,
-                out bool upPressed, out bool downPressed, out bool leftPressed, out bool rightPressed);
-            if (Math.Abs(stickX) <= 0.25f && Math.Abs(stickY) <= 0.25f
-                && !upPressed && !downPressed && !leftPressed && !rightPressed)
+            ReadScrollInput(gamepad, out float stickY, out bool upPressed, out bool downPressed);
+            if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
                 return;
 
             float elapsed = float.IsFinite(deltaTime) ? Math.Clamp(deltaTime, 0, 0.1f) : 0f;
             rescanTimer -= elapsed;
-            if (!hasScanned || rescanTimer <= 0)
-                RefreshScrollRects();
-
-            object? target = FindSelectedPhoneScrollRect() ?? FindOnlyPhoneScrollRect();
+            object? target = FindSelectedPhoneScrollRect();
+            if (target == null)
+            {
+                if (!hasScanned || rescanTimer <= 0)
+                    RefreshScrollRects();
+                target = FindOnlyPhoneScrollRect();
+            }
             if (target == null)
                 return;
 
@@ -59,11 +60,14 @@ internal sealed class ControllerPhoneScroller
                 || position.GetValue(target) is not float currentPosition)
                 return;
 
-            position.SetValue(target, ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed));
+            float nextPosition = ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed);
+            if (nextPosition != currentPosition)
+                position.SetValue(target, nextPosition);
         }
         catch (Exception ex)
         {
             scrollRects.Clear();
+            hasScanned = false;
             if (warned)
                 return;
 
@@ -141,24 +145,16 @@ internal sealed class ControllerPhoneScroller
 
     private static void ReadScrollInput(
         object gamepad,
-        out float stickX,
         out float stickY,
         out bool upPressed,
-        out bool downPressed,
-        out bool leftPressed,
-        out bool rightPressed)
+        out bool downPressed)
     {
         object? dpad = gamepad.GetType().GetProperty("dpad")?.GetValue(gamepad);
         upPressed = ReadPressed(dpad?.GetType().GetProperty("up")?.GetValue(dpad));
         downPressed = ReadPressed(dpad?.GetType().GetProperty("down")?.GetValue(dpad));
-        leftPressed = ReadPressed(dpad?.GetType().GetProperty("left")?.GetValue(dpad));
-        rightPressed = ReadPressed(dpad?.GetType().GetProperty("right")?.GetValue(dpad));
-
         object? stick = gamepad.GetType().GetProperty("leftStick")?.GetValue(gamepad);
         object? vector = stick?.GetType().GetMethod("ReadValueAsObject", Type.EmptyTypes)?.Invoke(stick, null);
         object? yValue = ReadVectorComponent(vector, "y");
-        object? xValue = ReadVectorComponent(vector, "x");
-        stickX = xValue is float x ? x : 0;
         stickY = yValue is float value ? value : 0;
     }
 

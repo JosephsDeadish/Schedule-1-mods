@@ -6,6 +6,9 @@ internal static class ControllerScrollMath
     private const float ScrollSpeed = 1.5f;
     private const float ButtonStep = 0.12f;
 
+    internal static bool HasVerticalInput(float stickY, bool upPressed, bool downPressed)
+        => upPressed || downPressed || Math.Abs(stickY) > StickDeadZone;
+
     internal static float Advance(float normalizedPosition, float stickY, bool upPressed, bool downPressed, float deltaTime)
     {
         float delta = 0;
