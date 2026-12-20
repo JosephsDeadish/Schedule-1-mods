@@ -8,6 +8,7 @@ internal interface IExpansionLandmarkInterop
 {
     bool IsReady(string expansionId);
     bool TryToWorld(string expansionId, LandmarkPosition localPosition, out LandmarkPosition worldPosition);
+    bool TryResolveLocation(string expansionId, string locationName, out LandmarkPosition worldPosition);
     bool HasMarker(string markerId);
     bool CreateMarker(string markerId, string label, LandmarkPosition worldPosition);
     bool RemoveMarker(string markerId);
@@ -61,6 +62,41 @@ internal sealed class ExpansionLandmarkRegistry
         {
             landmarks.Add(markerId, new Landmark(
                 markerId, label.Trim(), expansionId.Trim(), localPosition));
+        }
+
+        nextUpdate = 0;
+        return true;
+    }
+
+    internal bool RegisterLocation(
+        string ownerId,
+        string landmarkId,
+        string label,
+        string expansionId,
+        string locationName)
+    {
+        if (!IsValidPart(ownerId) || !IsValidPart(landmarkId)
+            || string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(expansionId)
+            || string.IsNullOrWhiteSpace(locationName) || locationName.Trim().Length > 128)
+            return false;
+
+        string markerId = $"s1core.{ownerId.Trim()}.{landmarkId.Trim()}";
+        if (landmarks.TryGetValue(markerId, out Landmark? existing))
+        {
+            if (existing.Published && !interop.RemoveMarker(markerId))
+                return false;
+            existing.Label = label.Trim();
+            existing.ExpansionId = expansionId.Trim();
+            existing.LocationName = locationName.Trim();
+            existing.Published = false;
+        }
+        else
+        {
+            landmarks.Add(markerId, new Landmark(
+                markerId, label.Trim(), expansionId.Trim(), default)
+            {
+                LocationName = locationName.Trim()
+            });
         }
 
         nextUpdate = 0;
@@ -123,8 +159,14 @@ internal sealed class ExpansionLandmarkRegistry
                     landmark.Published = false;
                 }
 
-                if (!interop.IsReady(landmark.ExpansionId)
-                    || !interop.TryToWorld(landmark.ExpansionId, landmark.LocalPosition, out LandmarkPosition world))
+                LandmarkPosition world;
+                if (landmark.LocationName is string locationName)
+                {
+                    if (!interop.TryResolveLocation(landmark.ExpansionId, locationName, out world))
+                        continue;
+                }
+                else if (!interop.IsReady(landmark.ExpansionId)
+                         || !interop.TryToWorld(landmark.ExpansionId, landmark.LocalPosition, out world))
                     continue;
 
                 landmark.Published = interop.CreateMarker(landmark.MarkerId, landmark.Label, world);
@@ -179,6 +221,7 @@ internal sealed class ExpansionLandmarkRegistry
         internal string Label { get; set; }
         internal string ExpansionId { get; set; }
         internal LandmarkPosition LocalPosition { get; set; }
+        internal string? LocationName { get; set; }
         internal bool Published { get; set; }
     }
 }
@@ -188,8 +231,12 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
     private const BindingFlags PublicStatic = BindingFlags.Public | BindingFlags.Static;
     private static readonly AssemblyAwareCache<Type> ExpansionApiType =
         new(() => FindTypeCore("MapExpansions.MapExpansionsApi"));
+    private static readonly AssemblyAwareCache<Type> LocationRefType =
+        new(() => FindTypeCore("MapExpansions.LocationRef"));
     private static readonly AssemblyAwareCache<Type> Vector3Type =
         new(() => FindTypeCore("UnityEngine.Vector3"));
+    private static readonly AssemblyAwareCache<Type> QuaternionType =
+        new(() => FindTypeCore("UnityEngine.Quaternion"));
     private static readonly AssemblyAwareCache<Type> PoiBuilderType =
         new(() => FindTypeCore("S1API.Map.MapPOIBuilder"));
     private static readonly AssemblyAwareCache<Type> PoiManagerType =
@@ -229,6 +276,47 @@ internal sealed class ReflectionExpansionLandmarkInterop : IExpansionLandmarkInt
             ReadCoordinate(vectorType, world, "y"),
             ReadCoordinate(vectorType, world, "z"));
         return true;
+    }
+
+    public bool TryResolveLocation(string expansionId, string locationName, out LandmarkPosition worldPosition)
+    {
+        Type api = ExpansionApiType.Value
+            ?? throw new InvalidOperationException("MapExpansions API is not loaded.");
+        Type locationRefType = LocationRefType.Value
+            ?? throw new InvalidOperationException("MapExpansions LocationRef is not loaded.");
+        Type vectorType = Vector3Type.Value
+            ?? throw new InvalidOperationException("UnityEngine.Vector3 is not loaded.");
+        Type quaternionType = QuaternionType.Value
+            ?? throw new InvalidOperationException("UnityEngine.Quaternion is not loaded.");
+        ConstructorInfo locationConstructor = locationRefType.GetConstructor(new[] { typeof(string), typeof(string) })
+            ?? throw new MissingMethodException(locationRefType.FullName, ".ctor(string, string)");
+        MethodInfo method = api.GetMethods(PublicStatic).SingleOrDefault(candidate =>
+        {
+            ParameterInfo[] parameters = candidate.GetParameters();
+            return candidate.Name == "TryResolve"
+                && candidate.ReturnType == typeof(bool)
+                && parameters.Length == 3
+                && parameters[0].ParameterType == locationRefType
+                && parameters[1].ParameterType == vectorType.MakeByRefType()
+                && parameters[2].ParameterType == quaternionType.MakeByRefType();
+        }) ?? throw new MissingMethodException(api.FullName, "TryResolve(LocationRef, out Vector3, out Quaternion)");
+
+        object location = locationConstructor.Invoke(new object[] { expansionId, locationName });
+        object?[] arguments = { location, Activator.CreateInstance(vectorType), Activator.CreateInstance(quaternionType) };
+        if (method.Invoke(null, arguments) is not true || arguments[1] == null)
+        {
+            worldPosition = default;
+            return false;
+        }
+
+        object world = arguments[1]!;
+        worldPosition = new LandmarkPosition(
+            ReadCoordinate(vectorType, world, "x"),
+            ReadCoordinate(vectorType, world, "y"),
+            ReadCoordinate(vectorType, world, "z"));
+        return float.IsFinite(worldPosition.X)
+            && float.IsFinite(worldPosition.Y)
+            && float.IsFinite(worldPosition.Z);
     }
 
     public bool HasMarker(string markerId)
@@ -322,6 +410,19 @@ public static class ExpansionMapMarkers
             message => logger?.Invoke(message));
         return registry.Register(ownerId, landmarkId, label, expansionId,
             new LandmarkPosition(localX, localY, localZ));
+    }
+
+    public static bool RegisterKnownLocation(
+        string ownerId,
+        string landmarkId,
+        string label,
+        string expansionId,
+        string locationName)
+    {
+        registry ??= new ExpansionLandmarkRegistry(
+            new ReflectionExpansionLandmarkInterop(),
+            message => logger?.Invoke(message));
+        return registry.RegisterLocation(ownerId, landmarkId, label, expansionId, locationName);
     }
 
     public static bool UnregisterLandmark(string ownerId, string landmarkId)

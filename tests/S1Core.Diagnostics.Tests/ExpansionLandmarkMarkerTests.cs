@@ -47,6 +47,29 @@ internal static class ExpansionLandmarkMarkerTests
         Check(registry.UnregisterOwner("test.mod") == 2,
             "Owner cleanup must remove only that owner's registrations.");
         registry.Clear();
+
+        now = 0;
+        api = new FakeInterop();
+        registry = new ExpansionLandmarkRegistry(api, _ => throw new InvalidOperationException(),
+            () => now, retryTicks: 10);
+        Check(registry.RegisterLocation("based", "warehouse", "Warehouse", "district", "Old Warehouse"),
+            "A caller-supplied known location must register without exposing private expansion data.");
+        registry.Tick();
+        Check(api.LocationResolutions == 1 && api.Created.Count == 0,
+            "An unresolved named location must remain pending without creating a marker.");
+        api.KnownLocation = new LandmarkPosition(100, 20, -40);
+        now = 10;
+        registry.Tick();
+        Check(api.Created.TryGetValue("s1core.based.warehouse", out var knownMarker)
+            && knownMarker.Label == "Warehouse"
+            && knownMarker.Position == new LandmarkPosition(100, 20, -40)
+            && api.Conversions == 0,
+            "A known MapExpansions location must resolve directly to world coordinates for the phone POI.");
+        Check(!registry.RegisterLocation("based", "invalid", "Invalid", "district", " "),
+            "Empty location names must be rejected.");
+        registry.Clear();
+        Check(api.Removed.Contains("s1core.based.warehouse"),
+            "Clearing named landmarks must remove their owned phone-map POIs.");
         Console.WriteLine("Expansion landmark marker checks passed.");
     }
 
@@ -61,7 +84,9 @@ internal static class ExpansionLandmarkMarkerTests
         internal bool Ready { get; set; }
         internal int ReadyChecks { get; private set; }
         internal int Conversions { get; private set; }
+        internal int LocationResolutions { get; private set; }
         internal int CreateCalls { get; private set; }
+        internal LandmarkPosition? KnownLocation { get; set; }
         internal Dictionary<string, (string Label, LandmarkPosition Position)> Created { get; } = new();
         internal HashSet<string> Removed { get; } = new();
 
@@ -76,6 +101,19 @@ internal static class ExpansionLandmarkMarkerTests
             Conversions++;
             worldPosition = new(localPosition.X + 10, localPosition.Y + 20, localPosition.Z + 30);
             return true;
+        }
+
+        public bool TryResolveLocation(string expansionId, string locationName, out LandmarkPosition worldPosition)
+        {
+            LocationResolutions++;
+            if (expansionId == "district" && locationName == "Old Warehouse" && KnownLocation is LandmarkPosition known)
+            {
+                worldPosition = known;
+                return true;
+            }
+
+            worldPosition = default;
+            return false;
         }
 
         public bool HasMarker(string markerId) => Created.ContainsKey(markerId);

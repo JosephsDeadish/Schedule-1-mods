@@ -218,6 +218,16 @@ ExpansionMapMarkers.RegisterLandmark(
     ownerId, landmarkId, label, expansionId, localX, localY, localZ);
 ```
 
+For a named location explicitly documented by an expansion owner, callers can
+instead use `ExpansionMapMarkers.RegisterKnownLocation(ownerId, landmarkId,
+label, expansionId, locationName)`. S1CORE resolves that reference through
+MapExpansions' public `TryResolve(LocationRef, ...)` API and publishes the
+resulting world position as an S1API phone-map POI. The reference is opt-in and
+must be supplied by a cooperating mod; S1CORE does not guess names or enumerate
+private shop/NPC definitions. This named-location adapter requires a
+MapExpansions version exposing `TryResolve` (verified in v1.8.8); older versions
+can continue using the explicit local-coordinate registration above.
+
 S1CORE waits for the
 expansion to be ready, converts the local position with `TryToWorld`, and
 creates a phone-map POI through S1API. The owner and landmark IDs must be
