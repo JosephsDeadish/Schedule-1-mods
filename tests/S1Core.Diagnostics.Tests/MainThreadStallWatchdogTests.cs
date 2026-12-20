@@ -58,6 +58,9 @@ internal static class MainThreadStallWatchdogTests
         Check(watchdog.DroppedRecords == 1,
             "The fixed-capacity ring must count records overwritten before reporting.");
 
+        while (watchdog.TryReadNextRecord(out _))
+        {
+        }
         watchdog.Dispose();
         timestamp += 1000;
         watchdog.SampleNow();
