@@ -21,6 +21,22 @@ namespace UnityEngine
         }
     }
 
+    public enum KeyCode
+    {
+        E
+    }
+
+    public static class Input
+    {
+        public static bool GetKey(KeyCode key) => false;
+        public static bool GetKeyDown(KeyCode key) => false;
+        public static bool GetKeyUp(KeyCode key) => false;
+        public static float GetAxis(string axis) => 0;
+        public static bool GetButton(string button) => false;
+        public static bool GetMouseButton(int button) => false;
+        public static float mouseScrollDelta => 0;
+    }
+
     public sealed class GameObject
     {
         public bool activeInHierarchy { get; set; } = true;

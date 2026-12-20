@@ -161,6 +161,20 @@ selecting one also resets it.
 If phone scrolling encounters an exception, retries are delayed with a bounded
 backoff; disabling and re-enabling the setting retries immediately.
 
+At startup S1CORE also performs a cooperative, cached scan of methods and
+metadata in registered MelonLoader mod/plugin assemblies for common legacy
+Unity keyboard/mouse calls, Input System devices/actions, `KeyCode` bindings,
+and selected uGUI button, event-trigger, selectable, and pointer/drag/scroll
+handler patterns. Use **Log controller input patterns** to report findings
+with their owning registered mod, declaring type, member, and detected pattern.
+This is a heuristic inventory, not proof that an action is unsupported: it
+doesn't infer runtime context, discover arbitrary unregistered assemblies,
+resolve every dynamically constructed action, or automatically patch input.
+Reflection metadata loading and an individual method inspection are indivisible
+steps, so the cooperative scan's 2 ms time target is not a hard frame-time cap.
+No automatic rebinding, glyph switching, action registry, conflict resolution,
+virtual cursor, or generic UI navigation is performed.
+
 ### NPC interactions and map markers
 
 S1CORE does not discover arbitrary NPCs or shops or attach interaction prompts
@@ -227,6 +241,8 @@ Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
 targets or duplicate registrations, **Snapshot** to log Harmony targets,
 or **Report** beside **Log loaded mods and plugins** to list loaded mods.
+Select **Report** beside **Log controller input patterns** to review the
+one-time startup inventory of recognized input and UI patterns.
 Harmony scans run cooperatively on the main thread over successive updates,
 including individual registrations and output lines on heavily patched targets.
 Only one scan can run at a time; pressing any scan button while one is running

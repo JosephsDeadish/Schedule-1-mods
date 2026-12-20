@@ -58,11 +58,17 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Action<int?>? beforeVehicleEntry;
     private Action<string>? onFootHandoffLogger;
     private CooperativeWorkExecutor? harmonyScan;
+    private CooperativeWorkExecutor? controllerPatternScan;
+    private readonly List<ControllerInputFinding> controllerInputFindings = new();
+    private bool controllerPatternScanComplete;
 
     public override void OnInitializeMelon()
     {
         harmonyScan = new CooperativeWorkExecutor(32, TimeSpan.FromMilliseconds(2),
             ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
+        controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
+            ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
+        controllerPatternScan.TryStart(CollectControllerInputFindings().GetEnumerator());
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
@@ -197,6 +203,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log compatibility frameworks", "Report", LogCompatibilityFrameworks);
+        SettingsMenuIntegration.Button(ModName, "Log controller input patterns", "Report", LogControllerInputPatterns);
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
         SettingsMenuIntegration.Button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
         SettingsMenuIntegration.Button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
@@ -221,6 +228,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             UpdateCore();
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             harmonyScan?.Tick();
+            controllerPatternScan?.Tick();
         }
         finally
         {
@@ -447,6 +455,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         runtimeInitialized = false;
         harmonyScan?.Cancel();
         harmonyScan = null;
+        controllerPatternScan?.Cancel();
+        controllerPatternScan = null;
         ExpansionMapMarkers.Shutdown();
         InkubatorControllerRotation.Configure(false);
         mainThreadStallWatchdog?.Dispose();
@@ -504,6 +514,46 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogOverlappingPatches() => StartHarmonyScan("overlap", ScanHarmony("overlap"));
     private void LogDuplicatePatches() => StartHarmonyScan("duplicate", ScanHarmony("duplicate"));
     private void LogPatchSnapshot() => StartHarmonyScan("snapshot", ScanHarmony("snapshot"));
+
+    private IEnumerable<object?> CollectControllerInputFindings()
+    {
+        var sources = MelonBase.RegisteredMelons
+            .Select(melon => (Assembly: melon.MelonAssembly?.Assembly,
+                Owner: string.IsNullOrWhiteSpace(melon.Info?.Name) ? "(unnamed Melon)" : melon.Info.Name.Trim()))
+            .Where(source => source.Assembly != null)
+            .Select(source => (source.Assembly!, source.Owner))
+            .Distinct()
+            .ToArray();
+
+        foreach (object? item in ControllerInputPatternScanner.Scan(sources))
+        {
+            if (item is ControllerInputFinding finding)
+                controllerInputFindings.Add(finding);
+            else if (item is ControllerPatternScanComplete)
+            {
+                controllerPatternScanComplete = true;
+                LoggerInstance.Msg($"Controller input pattern inventory completed: {controllerInputFindings.Count} method/pattern findings across {sources.Length} registered mod assemblies. Findings are advisory; S1CORE does not patch these calls automatically.");
+            }
+            yield return null;
+        }
+    }
+
+    private void LogControllerInputPatterns()
+    {
+        if (!controllerPatternScanComplete)
+        {
+            LoggerInstance.Msg("Controller input pattern inventory is still running over registered mod assemblies.");
+            return;
+        }
+        if (controllerInputFindings.Count == 0)
+        {
+            LoggerInstance.Msg("Controller input pattern inventory found no recognized input/UI patterns in registered mod assemblies.");
+            return;
+        }
+
+        foreach (ControllerInputFinding finding in controllerInputFindings)
+            LoggerInstance.Msg($"Controller pattern | mod: {finding.Owner} | {finding.Pattern} | {finding.TypeName}.{finding.MethodName}");
+    }
 
     private void StartHarmonyScan(string name, IEnumerable<object?> scan)
     {

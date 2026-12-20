@@ -18,6 +18,7 @@
     <Compile Include="../../CompatibilityHelper/FrameRateCapController.cs" Link="FrameRateCapController.cs" />
     <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerInputPatternScanner.cs" Link="ControllerInputPatternScanner.cs" />
     <Compile Include="../../CompatibilityHelper/ExpansionLandmarkMarkers.cs" Link="ExpansionLandmarkMarkers.cs" />
     <Compile Include="../../CompatibilityHelper/InkubatorRotationMath.cs" Link="InkubatorRotationMath.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
