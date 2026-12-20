@@ -261,6 +261,28 @@ validated in-game. The previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.
 
+### Chassis controller and performance settings
+
+The published Chassis 1.15.2 source has its own controller bindings for
+first-person view, left and right indicators, and ignition. Under `[Chassis]`
+in `UserData/MelonPreferences.cfg`, the respective entries are
+`FirstPersonButton`, `IndicatorLeftButton`, `IndicatorRightButton`, and
+`IgnitionButton`. Each accepts a Unity Input System control path, such as
+`<Gamepad>/buttonWest` for Xbox X; an empty value disables that button binding.
+These are separate from the keyboard keys. Pick a button that does not
+conflict with game or other mod controls. This does not remap E or add
+controller support to other Chassis controls or other mods. Available options
+can differ in older versions; see
+[Chassis bindings source](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/blob/ee90e5f032a49965445d7d6627bd538dd81bf117/Vehicles/Bindings.cs)
+and the [Chassis controls](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/blob/ee90e5f032a49965445d7d6627bd538dd81bf117/README.md#controls).
+
+Chassis also documents a graphics **Mirrors** setting and `[Chassis] Mirrors`
+preference; `0` turns its mirrors off. For a reversible performance comparison,
+note the current setting, compare the same save and location with mirrors off
+and on, then restore it. This is a test of one rendering feature, not proof
+that Chassis caused a hitch or a guarantee of higher frame rate. S1CORE does
+not change Chassis preferences.
+
 ### Download a test build
 
 Each push, pull request update, or manual run builds a test DLL. Open this
