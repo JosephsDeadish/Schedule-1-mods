@@ -8,10 +8,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   written to `MelonLoader/Latest.log`; a shared target is a clue, not proof of
   a conflict. Run the scan again after loading a save to include later patches.
 - An optional FPS cap, off by default, to help with frame pacing. While
-  enabled it reapplies Unity's `Application.targetFrameRate` if it changes;
-  VSync may take precedence. A separate, off-by-default setting temporarily
-  disables Unity VSync while the cap is active. Disabling either override
-  restores its previous value unless another mod has changed it.
+  enabled it yields if another component changes Unity's
+  `Application.targetFrameRate`; VSync may take precedence. A separate,
+  off-by-default setting temporarily disables Unity VSync while the cap is
+  controlled by S1CORE and also yields to external changes. Disabling either
+  override restores its previous value only if S1CORE still controls it.
 - Optional frame-spike monitoring, off by default. It counts Unity frame
   intervals that meet the configured threshold and records average and longest
   frame times. Use **Report** in Settings > Mods to write a summary to the
@@ -37,6 +38,17 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   S1CORE subsystem label in a preallocated 16-record ring. The alert threshold
   controls which records are logged. The worker does not access Unity/game
   APIs; it queues records for logging on the main thread after it resumes.
+  While enabled, the main thread reads .NET GC generation 0/1/2 collection
+  counts at each heartbeat; a recovered stall reports the before/after counts
+  and their changes. These process-wide counts are sampled sequentially near
+  the interval boundaries, not atomically, and are correlation, not evidence
+  that GC caused the stall or a measure of pause duration. The worker takes no
+  GC snapshots and can itself be paused by a managed stop-the-world GC; it is
+  not an independent native observer during such pauses. The recovery heartbeat
+  can still record the elapsed interval. These metrics do not
+  measure Unity's IL2CPP collector. No collection is forced or heap size
+  sampled per frame. Disabling or changing the threshold discards the old
+  watchdog and its baseline.
   A debugger pause, startup/load work, frame limiting, GPU stalls or other
   intentional blocking can resemble a main-thread stall. The signal cannot
   distinguish these causes, sample third-party stacks or prove root cause.
@@ -46,6 +58,8 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   into minor (16.67–<50 ms), major (50–<100 ms), severe (100–<500 ms), freeze
   (500–<1,000 ms), and critical freeze (1,000 ms or more), and reports P95,
   P99, and P99.9 frame times when at least 20, 100, and 1,000 samples exist.
+  It also reports recent frame-time population standard deviation, or
+  unavailable with fewer than two samples.
   These are frame intervals seen by Unity `Update`; a freeze is visible only
   after the main thread resumes. They cannot identify its cause or serve as a
   live watchdog.
@@ -167,15 +181,18 @@ monitoring, enable **Monitor managed .NET memory** (or set
 performance report. The first baseline is captured on the next update.
 Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
-the FPS cap. While enabled, S1CORE reapplies its target if another mod changes
-Unity's `Application.targetFrameRate`; this can conflict with other frame-rate
-mods. The cap requests a target and does not guarantee that VSync or other
+the FPS cap. If another component changes Unity's `Application.targetFrameRate`
+while the cap is enabled, S1CORE warns and stops writing the target. Change the
+configured target or toggle the cap off and on to take control again.
+The cap requests a target and does not guarantee that VSync or other
 runtime limits will permit it. To let the cap work when Unity VSync is active,
 optionally enable **Disable VSync while FPS cap is enabled** (or set
 `DisableVSyncForFrameRateCap = true` under `[S1CORE]`). This may cause screen
-tearing and can conflict with other mods changing VSync; S1CORE reasserts the
-override while active and restores the previous count if still in control
-when disabled. It cannot override driver-level synchronization or guarantee
+tearing. If another component changes VSync, S1CORE warns and stops writing
+it; toggle the VSync override to take control again. When the cap is no longer
+controlled by S1CORE, it restores the prior VSync count if still in control.
+Disabling an override similarly restores its previous value only if still
+controlled by S1CORE. It cannot override driver-level synchronization or guarantee
 an exact FPS. The cap does not reduce the work causing
 performance spikes or improve load times. **Controller phone scrolling** is enabled by default; disable it
 if it conflicts with another phone scrolling mod. If the Mods tab cannot be

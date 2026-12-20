@@ -25,7 +25,7 @@ internal static class FrameStatisticsStallTests
             "High percentiles must use nearest-rank values and only use recent samples.");
 
         stats.Reset();
-        Check(stats.GetRecentSummary() == new RecentFrameSummary(0, 0, 0, 0, 0, null, null, null),
+        Check(stats.GetRecentSummary() == new RecentFrameSummary(0, 0, 0, 0, 0, null, null, null, null),
             "Reset must clear rolling counts and percentile sample gates.");
         var gates = new FrameStatistics(1000);
         for (int i = 0; i < 19; i++)
@@ -50,6 +50,25 @@ internal static class FrameStatisticsStallTests
             stats.Add(20, 100);
         Check(stats.GetRecentSummary().MinorStutters == 10,
             "Rolling severity counts must track new samples after reset.");
+
+        var variance = new FrameStatistics(3);
+        variance.Add(10, 100);
+        Check(variance.GetRecentSummary().StandardDeviationMilliseconds == null,
+            "Frame-time variability requires at least two samples.");
+        variance.Add(20, 100);
+        variance.Add(30, 100);
+        Check(Math.Abs(variance.GetRecentSummary().StandardDeviationMilliseconds!.Value - Math.Sqrt(200d / 3)) < 1e-10,
+            "Frame-time standard deviation must describe the retained frame population.");
+        variance.Add(20, 100);
+        Check(Math.Abs(variance.GetRecentSummary().StandardDeviationMilliseconds!.Value - Math.Sqrt(200d / 9)) < 1e-10,
+            "Frame-time variability must exclude evicted samples.");
+        variance.Reset();
+        Check(variance.GetRecentSummary().StandardDeviationMilliseconds == null,
+            "Reset must discard frame-time variability.");
+        variance.Add(1, 100);
+        variance.Add(1e308, 100);
+        Check(Math.Abs(variance.GetRecentSummary().StandardDeviationMilliseconds!.Value / 5e307 - 1) < 1e-12,
+            "Variability must remain representable for large finite frame times.");
 
         Console.WriteLine("Frame stall classification checks passed.");
     }

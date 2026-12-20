@@ -38,20 +38,32 @@ FrameStatisticsStallTests.Run();
 ManagedMemoryDiagnosticsTests.Run();
 
 int targetFrameRate = 60;
-var cap = new FrameRateCapController(() => targetFrameRate, value => targetFrameRate = value);
+int capWrites = 0;
+var cap = new FrameRateCapController(() => targetFrameRate, value => { targetFrameRate = value; capWrites++; });
 cap.Update(true, 120);
 Check(targetFrameRate == 120, "Enabling the cap must set the requested target.");
+cap.Update(false, 120);
+Check(targetFrameRate == 60, "Disabling an uncontested cap must restore the prior value.");
+cap.Update(true, 120);
+capWrites = 0;
 targetFrameRate = 90;
 cap.Update(true, 120);
-Check(targetFrameRate == 120, "The cap must reassert its target after an external change.");
+cap.Update(true, 120);
+Check(targetFrameRate == 90 && capWrites == 0 && cap.YieldedToExternalChange && !cap.IsApplied,
+    "The cap must yield without repeated writes after an external change.");
 cap.Update(true, 144);
-Check(targetFrameRate == 144, "Changing the cap target must apply the new value.");
+Check(targetFrameRate == 144 && cap.IsApplied && !cap.YieldedToExternalChange,
+    "Changing the cap target must explicitly reacquire control.");
 cap.Update(false, 144);
-Check(targetFrameRate == 60, "Disabling the cap must restore the value captured before enabling.");
+Check(targetFrameRate == 90, "Disabling the cap must restore the value captured before reacquiring control.");
 cap.Update(true, 120);
 targetFrameRate = 90;
 cap.Update(false, 120);
 Check(targetFrameRate == 90, "Disabling the cap must not overwrite an external value.");
+cap.Update(true, 120);
+Check(targetFrameRate == 120, "Disabling and re-enabling the cap must allow it to acquire control.");
+cap.Update(false, 120);
+Check(targetFrameRate == 90, "Restoring the reacquired cap must preserve the prior external value.");
 Console.WriteLine("FPS cap checks passed.");
 
 int vSyncCount = 2;
@@ -65,10 +77,13 @@ vSync.Update(true);
 Check(vSyncWrites == 1, "An unchanged VSync setting must not be written repeatedly.");
 vSyncCount = 1;
 vSync.Update(true);
-Check(vSyncCount == 0 && vSyncWrites == 2, "The enabled override must reapply VSync off after an external change.");
-vSync.Update(false);
-Check(vSyncCount == 2, "Disabling the override must restore the VSync count captured before enabling.");
 vSync.Update(true);
+Check(vSyncCount == 1 && vSyncWrites == 1 && vSync.YieldedToExternalChange,
+    "The VSync override must yield without repeated writes after an external change.");
+vSync.Update(false);
+Check(vSyncCount == 1, "Disabling a yielded override must preserve the external VSync count.");
+vSync.Update(true);
+Check(vSyncCount == 0, "Toggling the override must explicitly reacquire VSync control.");
 vSyncCount = 1;
 vSync.Restore();
 Check(vSyncCount == 1, "Restoring VSync must not overwrite an external setting.");

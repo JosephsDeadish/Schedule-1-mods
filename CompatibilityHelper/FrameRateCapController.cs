@@ -5,8 +5,12 @@ internal sealed class FrameRateCapController
     private readonly Func<int> getFrameRate;
     private readonly Action<int> setFrameRate;
     private bool isApplied;
+    private bool yielded;
     private int previousFrameRate;
     private int appliedFrameRate;
+
+    internal bool IsApplied => isApplied;
+    internal bool YieldedToExternalChange => yielded;
 
     internal FrameRateCapController(Func<int> getFrameRate, Action<int> setFrameRate)
     {
@@ -19,7 +23,21 @@ internal sealed class FrameRateCapController
         if (!enabled)
         {
             Restore();
+            yielded = false;
             return;
+        }
+
+        if (isApplied && getFrameRate() != appliedFrameRate)
+        {
+            isApplied = false;
+            yielded = true;
+        }
+
+        if (yielded)
+        {
+            if (targetFrameRate == appliedFrameRate)
+                return;
+            yielded = false;
         }
 
         if (!isApplied)

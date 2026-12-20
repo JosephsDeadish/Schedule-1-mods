@@ -9,6 +9,8 @@ internal sealed class VSyncOverride
         setting = new FrameRateCapController(getVSyncCount, setVSyncCount);
     }
 
+    internal bool YieldedToExternalChange => setting.YieldedToExternalChange;
+
     internal void Update(bool enabled) => setting.Update(enabled, 0);
 
     internal void Restore() => setting.Restore();

@@ -68,7 +68,115 @@ internal static class MainThreadStallWatchdogTests
         Check(!watchdog.TryReadNextRecord(out _),
             "A disposed watchdog must stop detecting stalls.");
         CheckTimestampsAreSerialized();
+        CheckGcContext();
+        CheckUnavailableGcContext();
+        CheckDisposeDoesNotWaitForSample();
         Console.WriteLine("Main-thread stall watchdog checks passed.");
+    }
+
+    private static void CheckGcContext()
+    {
+        long timestamp = 0;
+        var counts = new ManagedGcCounts(10, 4, 1);
+        int countReads = 0;
+        using var watchdog = new MainThreadStallWatchdog(500, () => timestamp, 1000, false,
+            captureCounts: () => { countReads++; return counts; });
+        Check(countReads == 1, "Creation must capture a heartbeat baseline.");
+        timestamp = 10;
+        counts = new(12, 4, 1);
+        watchdog.Pulse();
+        timestamp = 59;
+        watchdog.SampleNow();
+        Check(countReads == 2, "Watchdog samples must not capture GC context.");
+        timestamp = 60;
+        counts = new(13, 5, 1);
+        watchdog.SampleNow();
+        timestamp = 100;
+        counts = new(14, 5, 2);
+        watchdog.SampleNow();
+        Check(countReads == 2, "The worker must not capture GC counts even during a stall.");
+        timestamp = 110;
+        watchdog.Pulse();
+        Check(watchdog.TryReadNextRecord(out MainThreadStallRecord stall), "Recovery must queue GC context.");
+        Check(stall.StartedAtTicks == 10 && stall.BaselineCounts == new ManagedGcCounts(12, 4, 1)
+            && stall.RecoveryCounts == new ManagedGcCounts(14, 5, 2),
+            "The baseline and recovery must belong to the same heartbeat interval.");
+        string report = MainThreadStallWatchdog.FormatGcContext(stall);
+        Check(report.Contains("collections from heartbeat baseline to recovery gen0 2, gen1 1, gen2 1")
+            && report.Contains("baseline [gen0 12, gen1 4, gen2 1]")
+            && report.Contains("recovery [gen0 14, gen1 5, gen2 2]")
+            && report.Contains("correlation only, not attribution") && report.Contains("Unity IL2CPP"),
+            "The report must include counts and interval deltas without attributing the stall.");
+
+        timestamp = 170;
+        counts = new(15, 5, 2);
+        watchdog.Pulse();
+        Check(watchdog.TryReadNextRecord(out stall)
+            && stall.BaselineCounts == new ManagedGcCounts(14, 5, 2)
+            && stall.RecoveryCounts == new ManagedGcCounts(15, 5, 2),
+            "A stall missed by the worker must use the previous recovery as its baseline.");
+        int priorCounts = countReads;
+        watchdog.Dispose();
+        timestamp = 1000;
+        watchdog.Pulse();
+        watchdog.SampleNow();
+        Check(countReads == priorCounts && !watchdog.TryReadNextRecord(out _),
+            "A disabled watchdog must perform no further captures.");
+    }
+
+    private static void CheckDisposeDoesNotWaitForSample()
+    {
+        using var sampleInsideClock = new ManualResetEventSlim();
+        using var releaseSample = new ManualResetEventSlim();
+        using var disposed = new ManualResetEventSlim();
+        int calls = 0;
+        using var watchdog = new MainThreadStallWatchdog(500, () =>
+        {
+            if (Interlocked.Increment(ref calls) == 2)
+            {
+                sampleInsideClock.Set();
+                releaseSample.Wait();
+            }
+            return 0;
+        }, 1000, false);
+        var sample = new Thread(watchdog.SampleNow) { IsBackground = true };
+        var dispose = new Thread(() => { watchdog.Dispose(); disposed.Set(); }) { IsBackground = true };
+        bool disposeStarted = false;
+        sample.Start();
+        try
+        {
+            Check(sampleInsideClock.Wait(2000), "The sample must hold the watchdog lock.");
+            dispose.Start();
+            disposeStarted = true;
+            Check(disposed.Wait(2000), "Dispose must not wait for an in-flight sample or its lock.");
+        }
+        finally
+        {
+            releaseSample.Set();
+            sample.Join(2000);
+            if (disposeStarted)
+                dispose.Join(2000);
+        }
+    }
+
+    private static void CheckUnavailableGcContext()
+    {
+        long timestamp = 0;
+        int reads = 0;
+        using var watchdog = new MainThreadStallWatchdog(500, () => timestamp, 1000, false,
+            captureCounts: () => ++reads == 1 ? throw new InvalidOperationException() : new(2, 1, 0));
+        timestamp = 50;
+        watchdog.SampleNow();
+        timestamp = 100;
+        watchdog.Pulse();
+        Check(watchdog.TryReadNextRecord(out MainThreadStallRecord stall),
+            "Unavailable GC metrics must not prevent a stall record.");
+        string report = MainThreadStallWatchdog.FormatGcContext(stall);
+        Check(report.Contains("gen0 unavailable") && report.Contains("baseline [gen0 unavailable"),
+            "Unavailable captures must be explicitly labeled.");
+        Check(ManagedGcCounts.Delta(new(int.MaxValue, 4, null), new(0, 3, 5))
+            == "gen0 unavailable, gen1 unavailable, gen2 unavailable",
+            "Counter resets, overflow and missing readings must not produce misleading deltas.");
     }
 
     private static void CheckTimestampsAreSerialized()

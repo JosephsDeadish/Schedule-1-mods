@@ -8,7 +8,8 @@ internal readonly record struct RecentFrameSummary(
     long CriticalFreezes,
     double? P95Milliseconds,
     double? P99Milliseconds,
-    double? P999Milliseconds);
+    double? P999Milliseconds,
+    double? StandardDeviationMilliseconds);
 
 internal sealed class FrameStatistics
 {
@@ -85,7 +86,31 @@ internal sealed class FrameStatistics
             RecentCriticalFreezes,
             Percentile(sorted, recentCount, 0.95),
             Percentile(sorted, recentCount, 0.99),
-            Percentile(sorted, recentCount, 0.999));
+            Percentile(sorted, recentCount, 0.999),
+            StandardDeviation());
+    }
+
+    private double? StandardDeviation()
+    {
+        if (recentCount < 2)
+            return null;
+
+        double scale = 0;
+        for (int i = 0; i < recentCount; i++)
+            scale = Math.Max(scale, recentFrames[i]);
+
+        double mean = 0;
+        double sumSquaredDeviations = 0;
+        for (int i = 0; i < recentCount; i++)
+        {
+            double normalized = recentFrames[i] / scale;
+            double delta = normalized - mean;
+            mean += delta / (i + 1);
+            sumSquaredDeviations += delta * (normalized - mean);
+        }
+
+        double variance = sumSquaredDeviations / recentCount;
+        return scale * Math.Sqrt(Math.Max(0, variance));
     }
 
     private static double? Percentile(double[] sorted, int count, double percentile)

@@ -14,12 +14,34 @@ internal enum MainThreadStallThresholds
     Ms3000 = 1 << 5
 }
 
+internal readonly record struct ManagedGcCounts(int? Gen0, int? Gen1, int? Gen2)
+{
+    internal static ManagedGcCounts Capture()
+    {
+        try { return new(GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)); }
+        catch { return default; }
+    }
+
+    internal static string Delta(ManagedGcCounts before, ManagedGcCounts after)
+        => $"gen0 {Delta(before.Gen0, after.Gen0)}, gen1 {Delta(before.Gen1, after.Gen1)}, gen2 {Delta(before.Gen2, after.Gen2)}";
+
+    public override string ToString()
+        => $"gen0 {Value(Gen0)}, gen1 {Value(Gen1)}, gen2 {Value(Gen2)}";
+
+    private static string Value(int? value) => value.HasValue ? value.Value.ToString() : "unavailable";
+    private static string Delta(int? before, int? after)
+        => before.HasValue && after.HasValue && after.Value >= before.Value
+            ? ((long)after.Value - before.Value).ToString() : "unavailable";
+}
+
 internal readonly record struct MainThreadStallRecord(
     long StartedAtTicks,
     long RecoveredAtTicks,
     long DurationTicks,
     MainThreadStallThresholds ThresholdsReached,
-    string LastKnownActivity);
+    string LastKnownActivity,
+    ManagedGcCounts BaselineCounts,
+    ManagedGcCounts RecoveryCounts);
 
 internal sealed class MainThreadStallWatchdog : IDisposable
 {
@@ -37,6 +59,7 @@ internal sealed class MainThreadStallWatchdog : IDisposable
     private readonly object sync = new();
     private readonly MainThreadStallRecord[] records;
     private readonly Func<long> getTimestamp;
+    private readonly Func<ManagedGcCounts> captureCounts;
     private readonly long frequency;
     private readonly long[] thresholdTicks = new long[Thresholds.Length];
     private readonly Thread? worker;
@@ -49,6 +72,8 @@ internal sealed class MainThreadStallWatchdog : IDisposable
     private MainThreadStallThresholds activeThresholds;
     private string activity = "outside S1CORE update";
     private string stallActivity = "outside S1CORE update";
+    private ManagedGcCounts lastHeartbeatCounts;
+    private ManagedGcCounts stallBaselineCounts;
     private int stopped;
 
     internal MainThreadStallWatchdog(int alertThresholdMilliseconds)
@@ -61,7 +86,8 @@ internal sealed class MainThreadStallWatchdog : IDisposable
         Func<long> getTimestamp,
         long frequency,
         bool startWorker,
-        int bufferCapacity = DefaultBufferCapacity)
+        int bufferCapacity = DefaultBufferCapacity,
+        Func<ManagedGcCounts>? captureCounts = null)
     {
         if (alertThresholdMilliseconds < 50)
             throw new ArgumentOutOfRangeException(nameof(alertThresholdMilliseconds));
@@ -72,10 +98,12 @@ internal sealed class MainThreadStallWatchdog : IDisposable
 
         AlertThresholdMilliseconds = alertThresholdMilliseconds;
         this.getTimestamp = getTimestamp ?? throw new ArgumentNullException(nameof(getTimestamp));
+        this.captureCounts = captureCounts ?? ManagedGcCounts.Capture;
         this.frequency = frequency;
         records = new MainThreadStallRecord[bufferCapacity];
         for (int i = 0; i < Thresholds.Length; i++)
             thresholdTicks[i] = Math.Max(1, (long)Math.Ceiling(Thresholds[i].Milliseconds * (double)frequency / 1000d));
+        lastHeartbeatCounts = CaptureCountsSafely();
         lastHeartbeat = getTimestamp();
 
         if (startWorker)
@@ -105,6 +133,9 @@ internal sealed class MainThreadStallWatchdog : IDisposable
 
         lock (sync)
         {
+            if (Volatile.Read(ref stopped) != 0)
+                return;
+            ManagedGcCounts counts = CaptureCountsSafely();
             long now = getTimestamp();
             long elapsed = now - lastHeartbeat;
             if (elapsed < 0)
@@ -112,8 +143,9 @@ internal sealed class MainThreadStallWatchdog : IDisposable
 
             UpdateActiveStall(elapsed);
             if (stallActive)
-                CompleteStall(now, elapsed);
+                CompleteStall(now, elapsed, counts);
 
+            lastHeartbeatCounts = counts;
             lastHeartbeat = now;
         }
     }
@@ -125,6 +157,8 @@ internal sealed class MainThreadStallWatchdog : IDisposable
 
         lock (sync)
         {
+            if (Volatile.Read(ref stopped) != 0)
+                return;
             long now = getTimestamp();
             long elapsed = now - lastHeartbeat;
             if (elapsed < 0)
@@ -161,6 +195,20 @@ internal sealed class MainThreadStallWatchdog : IDisposable
     internal static double DurationMilliseconds(MainThreadStallRecord record, long frequency)
         => frequency <= 0 ? 0 : record.DurationTicks * 1000d / frequency;
 
+    internal static string FormatGcContext(MainThreadStallRecord record)
+    {
+        return $"Managed .NET GC context (correlation only, not attribution): collections from heartbeat baseline to recovery " +
+            $"{ManagedGcCounts.Delta(record.BaselineCounts, record.RecoveryCounts)}; " +
+            $"baseline [{record.BaselineCounts}], recovery [{record.RecoveryCounts}]. " +
+            "Counts are process-wide, sampled near the interval boundaries, and do not measure GC pause time or Unity IL2CPP GC.";
+    }
+
+    private ManagedGcCounts CaptureCountsSafely()
+    {
+        try { return captureCounts(); }
+        catch { return default; }
+    }
+
     private void UpdateActiveStall(long elapsedTicks)
     {
         bool crossedFirstThreshold = elapsedTicks >= thresholdTicks[0];
@@ -172,6 +220,7 @@ internal sealed class MainThreadStallWatchdog : IDisposable
             stallActive = true;
             stallStartedAt = lastHeartbeat;
             stallActivity = Volatile.Read(ref activity);
+            stallBaselineCounts = lastHeartbeatCounts;
             activeThresholds = MainThreadStallThresholds.None;
         }
 
@@ -182,14 +231,16 @@ internal sealed class MainThreadStallWatchdog : IDisposable
         }
     }
 
-    private void CompleteStall(long recoveredAt, long elapsedTicks)
+    private void CompleteStall(long recoveredAt, long elapsedTicks, ManagedGcCounts recoveryCounts)
     {
         var record = new MainThreadStallRecord(
             stallStartedAt,
             recoveredAt,
             elapsedTicks,
             activeThresholds,
-            stallActivity);
+            stallActivity,
+            stallBaselineCounts,
+            recoveryCounts);
         records[(int)(recordCount % records.Length)] = record;
         recordCount++;
         stallActive = false;

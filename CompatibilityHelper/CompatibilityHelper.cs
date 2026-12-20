@@ -31,6 +31,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private bool frameRateWarningLogged;
     private bool controllerWarningLogged;
     private bool stallWatchdogWarningLogged;
+    private bool capYieldLogged;
+    private bool vSyncYieldLogged;
     private bool? lastLoggedCapEnabled;
     private int lastLoggedFrameRate;
     private Func<int>? getFrameRate;
@@ -221,7 +223,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
 
-        float deltaTime = GetFrameTimeSafely();
+        float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
+            ? GetFrameTimeSafely()
+            : 0f;
         mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
@@ -254,7 +258,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         try
         {
-            vSyncOverride?.Update(capIsEnabled && frameRateCap != null && disableVSyncForCap.Value);
+            vSyncOverride?.Update(capIsEnabled && frameRateCap?.IsApplied == true && disableVSyncForCap.Value);
         }
         catch (Exception ex)
         {
@@ -266,6 +270,16 @@ public sealed class CompatibilityHelperMod : MelonMod
             vSyncOverride = null;
             LoggerInstance.Warning($"VSync override disabled after a Unity settings error: {ex.GetType().Name}: {ex.Message}");
         }
+        bool capYielded = frameRateCap?.YieldedToExternalChange == true;
+        if (capYielded && !capYieldLogged)
+            LoggerInstance.Warning("FPS cap yielded because another component changed Unity's frame-rate target. Disable and re-enable the cap, or select a different target, to take control again.");
+        capYieldLogged = capYielded;
+
+        bool vSyncYielded = vSyncOverride?.YieldedToExternalChange == true;
+        if (vSyncYielded && !vSyncYieldLogged)
+            LoggerInstance.Warning("VSync override yielded because another component changed Unity's VSync setting. Toggle the override to take control again.");
+        vSyncYieldLogged = vSyncYielded;
+
         if (frameRateCap != null
             && (lastLoggedCapEnabled != capIsEnabled
                 || capIsEnabled && lastLoggedFrameRate != targetFrameRate))
@@ -312,6 +326,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             mainThreadStallWatchdog?.Dispose();
             mainThreadStallWatchdog = null;
+            reportedDroppedStallRecords = 0;
             return;
         }
 
@@ -320,6 +335,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             || mainThreadStallWatchdog.AlertThresholdMilliseconds != threshold)
         {
             mainThreadStallWatchdog?.Dispose();
+            mainThreadStallWatchdog = null;
+            reportedDroppedStallRecords = 0;
             try
             {
                 mainThreadStallWatchdog = new MainThreadStallWatchdog(threshold);
@@ -344,7 +361,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             if (elapsedMilliseconds < threshold)
                 continue;
 
-            LoggerInstance.Warning($"Main-thread stall recovered: began at monotonic tick {stall.StartedAtTicks}, recovered at {stall.RecoveredAtTicks}, duration {elapsedMilliseconds:F0} ms; thresholds reached: {stall.ThresholdsReached}; last known S1CORE activity: {stall.LastKnownActivity}. Detected by a managed worker without Unity/game API access. This is correlated activity, not root-cause attribution; GPU stalls, frame limiting, loading and intentional pauses are not distinguished.");
+            LoggerInstance.Warning($"Main-thread stall recovered: began at monotonic tick {stall.StartedAtTicks}, recovered at {stall.RecoveredAtTicks}, duration {elapsedMilliseconds:F0} ms; thresholds reached: {stall.ThresholdsReached}; last known S1CORE activity: {stall.LastKnownActivity}. Heartbeats are monitored by a managed worker without Unity/game API access; the recovery heartbeat can also detect missed intervals. This is correlated activity, not root-cause attribution; GPU stalls, frame limiting, loading and intentional pauses are not distinguished.");
+            LoggerInstance.Warning(MainThreadStallWatchdog.FormatGcContext(stall));
         }
 
         long droppedRecords = mainThreadStallWatchdog.DroppedRecords;
@@ -628,6 +646,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg($"Recent frame window: {frameStatistics.RecentCount} frames; 1% low FPS: {FormatLow(lowOne)}; 0.1% low FPS: {FormatLow(lowTenth)}.");
         RecentFrameSummary recent = frameStatistics.GetRecentSummary();
         LoggerInstance.Msg($"Recent hitch window (thresholds: 16.67, 50, 100, 500, 1000 ms): minor {recent.MinorStutters}, major {recent.MajorHitches}, severe {recent.SevereHitches}, freezes {recent.Freezes}, critical freezes {recent.CriticalFreezes}; P95/P99/P99.9 frame time: {FormatMilliseconds(recent.P95Milliseconds)}/{FormatMilliseconds(recent.P99Milliseconds)}/{FormatMilliseconds(recent.P999Milliseconds)}.");
+        LoggerInstance.Msg($"Recent frame-time standard deviation: {FormatMilliseconds(recent.StandardDeviationMilliseconds)} (population, at least two samples).");
         LoggerInstance.Msg("Hitch measurements are frame intervals observed by Unity Update; a freeze is recorded only after the main thread resumes. They do not identify the cause or provide a live watchdog.");
         LoggerInstance.Msg($".NET GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; .NET managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings, and do not measure Unity IL2CPP GC.");
         ResetPerformanceSummary();
