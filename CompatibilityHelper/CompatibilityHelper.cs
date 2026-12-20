@@ -68,6 +68,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
         controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
             ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
+        ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
         controllerPatternScan.TryStart(CollectControllerInputFindings().GetEnumerator());
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
@@ -229,6 +230,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             harmonyScan?.Tick();
             controllerPatternScan?.Tick();
+            ControllerActionRegistry.Shared.Tick();
         }
         finally
         {

@@ -161,6 +161,16 @@ selecting one also resets it.
 If phone scrolling encounters an exception, retries are delayed with a bounded
 backoff; disabling and re-enabling the setting retries immediately.
 
+Cooperating mods can use `ControllerActionRegistry.Shared` to register a
+gamepad-action predicate and callback under an owner, action ID, and context,
+then select the current context with `SetActiveContext`. S1CORE dispatches only
+the selected context during `OnUpdate`; registrations are disposable, duplicate
+owner/context/action IDs are ignored, and a throwing registration is disabled
+without stopping other actions. The registry does not create bindings, discover
+contexts, or adapt keyboard-only mods; integrations remain responsible for
+providing gamepad-aware predicates and selecting contexts when game state
+changes.
+
 At startup S1CORE also performs a cooperative, cached scan of methods and
 metadata in registered MelonLoader mod/plugin assemblies for common legacy
 Unity keyboard/mouse calls, Input System devices/actions, `KeyCode` bindings,

@@ -403,6 +403,7 @@ ControllerPhoneScrollerMetadataTests.Run();
 ControllerPhoneScrollerAssemblyTests.Run();
 FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
+ControllerActionRegistryTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();
