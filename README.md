@@ -22,11 +22,13 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   approximate managed heap size, not per-mod costs or GC pause times. Samples
   reset when monitoring stops or the spike threshold changes.
 - Optional **Profile S1CORE OnUpdate**, off by default, reports invocation
-  count and total, average, and maximum elapsed wall-clock time in S1CORE's own
-  update callback. The performance report resets its samples; disabling
-  profiling clears them on the next update, independently of frame monitoring.
-  Elapsed time may include scheduling or GC pauses and is not CPU time. It
-  cannot identify the cost of other mods, GPU work, or GC pauses.
+  count and total, average, and maximum elapsed wall-clock time and managed
+  bytes allocated on the current thread within S1CORE's own update callback.
+  The performance report resets its samples; disabling profiling clears them
+  on the next update, independently of frame monitoring. Elapsed time may
+  include scheduling or GC pauses and is not CPU time. Allocations do not
+  include native or GPU memory. Neither measurement identifies the cost of
+  other mods or attributes frame spikes to a cause.
 - A manual scan for repeated Harmony registrations of the same patch method,
   owner, patch category, and target. Repetitions may be intentional; S1CORE
   reports them without removing patches.
@@ -115,6 +117,9 @@ interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report** beside **Log performance summary**. To
 measure only S1CORE's own updates, enable **Profile S1CORE OnUpdate** (or set
 `ProfileOnUpdate = true` under `[S1CORE]`), play, and select the same report.
+The profile includes managed allocations measured on the update thread; use it
+to check whether S1CORE's own callback is allocating, not to infer total game
+allocations or which mod caused a spike.
 Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
 the FPS cap. While enabled, S1CORE reapplies its target if another mod changes

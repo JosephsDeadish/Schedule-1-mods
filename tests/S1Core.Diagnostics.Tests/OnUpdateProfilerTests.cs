@@ -6,6 +6,7 @@ internal static class OnUpdateProfilerTests
     {
         int calls = 0;
         long timestamp = 0;
+        long allocatedBytes = 0;
         bool fail = false;
         var profiler = new OnUpdateProfiler(() =>
         {
@@ -13,28 +14,36 @@ internal static class OnUpdateProfilerTests
             if (fail)
                 throw new InvalidOperationException("clock failed");
             return timestamp;
-        }, 1000);
+        }, 1000, () => allocatedBytes);
 
         Check(!profiler.Begin(false, out _) && calls == 0,
             "Disabled profiling must not read the clock.");
         Check(profiler.Begin(true, out long start), "Profiling should start.");
         timestamp = 10;
+        allocatedBytes = 24;
         profiler.End(start);
         timestamp = 15;
+        allocatedBytes = 64;
         Check(profiler.Begin(true, out start), "Profiling should continue.");
         timestamp = 40;
+        allocatedBytes = 100;
         profiler.End(start);
         Check(profiler.Count == 2 && profiler.TotalMilliseconds == 35
-            && profiler.AverageMilliseconds == 17.5 && profiler.MaxMilliseconds == 25,
-            "Profiling must aggregate count, total, average and maximum.");
+            && profiler.AverageMilliseconds == 17.5 && profiler.MaxMilliseconds == 25
+            && profiler.TotalAllocatedBytes == 100 && profiler.AverageAllocatedBytes == 50
+            && profiler.MaxAllocatedBytes == 64,
+            "Profiling must aggregate elapsed time and per-invocation allocations.");
 
         profiler.Reset();
         Check(profiler.Count == 0 && profiler.TotalMilliseconds == 0
-            && profiler.AverageMilliseconds == 0 && profiler.MaxMilliseconds == 0,
+            && profiler.AverageMilliseconds == 0 && profiler.MaxMilliseconds == 0
+            && profiler.TotalAllocatedBytes == 0 && profiler.AverageAllocatedBytes == 0
+            && profiler.MaxAllocatedBytes == 0,
             "Reporting must reset all profiler statistics.");
         Check(profiler.Begin(true, out start), "Profiling must continue after reset.");
         profiler.End(start);
-        Check(profiler.Count == 1, "Zero elapsed time must still count as an invocation.");
+        Check(profiler.Count == 1 && profiler.TotalAllocatedBytes == 0,
+            "Zero elapsed time and allocation must still count as an invocation.");
         int callsBeforeDisable = calls;
         Check(!profiler.Begin(false, out _) && calls == callsBeforeDisable && profiler.Count == 0,
             "Disabling must clear samples without reading the clock.");

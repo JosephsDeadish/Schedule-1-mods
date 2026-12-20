@@ -527,7 +527,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
         }
 
-        LoggerInstance.Msg($"S1CORE OnUpdate elapsed time: {onUpdateProfiler.Count} invocations, total {onUpdateProfiler.TotalMilliseconds:F3} ms, average {onUpdateProfiler.AverageMilliseconds:F3} ms, max {onUpdateProfiler.MaxMilliseconds:F3} ms. Elapsed time can include scheduling and GC pauses; it cannot identify other mods, GPU time, or GC pauses.");
+        LoggerInstance.Msg($"S1CORE OnUpdate: {onUpdateProfiler.Count} invocations, elapsed total {onUpdateProfiler.TotalMilliseconds:F3} ms, average {onUpdateProfiler.AverageMilliseconds:F3} ms, max {onUpdateProfiler.MaxMilliseconds:F3} ms; managed allocations total {onUpdateProfiler.TotalAllocatedBytes} bytes, average {onUpdateProfiler.AverageAllocatedBytes:F1} bytes, max {onUpdateProfiler.MaxAllocatedBytes} bytes per invocation. Allocations are measured on the current managed thread during S1CORE's callback; elapsed time can include scheduling and GC pauses. This does not identify other mods, native allocations, GPU time, or GC pause duration.");
         onUpdateProfiler.Reset();
     }
 
