@@ -78,7 +78,17 @@ Check(!ControllerCompatibility.IsControllerConnected,
 UnityEngine.InputSystem.Gamepad.current = new UnityEngine.InputSystem.Gamepad();
 Check(ControllerCompatibility.IsControllerConnected,
     "Controller detection must recognize the current gamepad.");
+var gamepadAction = new FakeControllerAction(true, "A", UnityEngine.InputSystem.Gamepad.current);
+Check(ControllerCompatibility.WasGamepadActionPressedThisFrame(gamepadAction),
+    "Controller-specific action checks must accept a pressed action driven by a gamepad.");
+Check(ControllerCompatibility.GetBindingDisplayStringForCurrentInput(gamepadAction) == "Gamepad:A",
+    "Prompt text must use the gamepad binding while a controller is connected.");
+var keyboardAction = new FakeControllerAction(true, "E", new object());
+Check(!ControllerCompatibility.WasGamepadActionPressedThisFrame(keyboardAction),
+    "Controller-specific action checks must reject actions driven by a non-gamepad.");
 UnityEngine.InputSystem.Gamepad.current = null;
+Check(ControllerCompatibility.GetBindingDisplayStringForCurrentInput(keyboardAction) == "Keyboard&Mouse:E",
+    "Prompt text must use the keyboard binding when no controller is connected.");
 Console.WriteLine("Controller action adapter checks passed.");
 
 Check(Math.Abs(ControllerScrollMath.Advance(0.5f, 0, true, false, 1f) - 0.62f) < 0.0001f,
@@ -111,15 +121,28 @@ catch (MissingMethodException)
 Check(missingOptionalMethodReported, "Unavailable settings integration methods must be explicit.");
 Console.WriteLine("Optional settings UI binding checks passed.");
 
+Check(VehicleAwakeDiagnosticFormatting.Describe(null) == "(unknown instance)",
+    "Missing vehicle instances must produce a safe diagnostic label.");
+Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeVehicleComponent())
+    == "FakeVehicleComponent ('RainVehicle(Clone)')",
+    "Vehicle diagnostics must capture the associated game-object name.");
+Console.WriteLine("Vehicle Awake diagnostic formatting checks passed.");
+
 sealed class FakeControllerActionReference(FakeControllerAction action)
 {
     public FakeControllerAction action { get; } = action;
 }
 
-sealed class FakeControllerAction(bool pressed, string binding)
+sealed class FakeControllerAction(bool pressed, string binding, object? device = null)
 {
     public bool WasPressedThisFrame() => pressed;
     public string GetBindingDisplayString(string controlScheme) => $"{controlScheme}:{binding}";
+    public FakeControl? activeControl => device == null ? null : new FakeControl(device);
+}
+
+sealed class FakeControl(object device)
+{
+    public object device { get; } = device;
 }
 
 static class FakeSettingsApi
@@ -128,4 +151,14 @@ static class FakeSettingsApi
 
     public static void slider(string mod, string label, object preference, int minimum, int maximum, bool wholeNumbers = false)
         => LastCall = $"slider:{mod}:{label}:{minimum}:{maximum}:{wholeNumbers}";
+}
+
+sealed class FakeVehicleComponent
+{
+    public FakeVehicleGameObject gameObject { get; } = new();
+}
+
+sealed class FakeVehicleGameObject
+{
+    public string name => "RainVehicle(Clone)";
 }

@@ -62,12 +62,16 @@ Mods that choose to integrate can call
 `ControllerCompatibility.IsControllerConnected`,
 `ControllerCompatibility.WasActionPressedThisFrame(actionReference)`, and
 `ControllerCompatibility.GetBindingDisplayString(actionReference, "Gamepad")`.
-The action helper accepts a Unity Input System action or action reference; the
-display helper requests the action's binding for the named control scheme and
+The API also exposes `WasGamepadActionPressedThisFrame(actionReference)` to
+reject presses whose active control is not on a gamepad, and
+`GetBindingDisplayStringForCurrentInput(actionReference)` to choose the
+`Gamepad` or `Keyboard&Mouse` binding based on device detection. These helpers
+accept a Unity Input System action or action reference; binding display
 respects the action's current binding overrides. Integrating mods must still
 connect the action to their own behavior and refresh displayed prompts when
-their UI or bindings change. No controller support is injected into unrelated
-mods. S1CORE's built-in phone scroller operates only on an active phone
+their UI or bindings change. This API cannot rewrite unrelated mods'
+keyboard-only input handling. S1CORE's built-in phone scroller operates only
+on an active phone
 `ScrollRect` and prefers the ScrollRect containing the currently selected UI
 element; it will not guess if multiple phone lists are active and none is
 selected.
@@ -97,7 +101,13 @@ for a while, then select **Report**. Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
 the FPS cap. **Controller phone scrolling** is enabled by default; disable it
 if it conflicts with another phone scrolling mod. If the Mods tab cannot be
-built, consult the log and edit the preferences file directly.
+built, consult the log and edit the preferences file directly. For the reported
+Rain vehicle error, enable **Diagnose LandVehicle.Awake errors** before
+restarting. This opt-in Harmony finalizer logs the first failing vehicle
+instance name if Harmony observes the exception and preserves it unchanged;
+it does not repair or suppress the failure. Treat this as experimental until
+the game log confirms the extra context. If the game method cannot be patched,
+S1CORE logs that the diagnostic was unavailable.
 
 ### Download a test build
 
@@ -165,10 +175,15 @@ establish the cause of the Harmony shutdown error.
 The full log in issue #2 also records failed `Customer.ProcessHandover` patch
 attempts for Custom Brands, Brand It, and Drug Pack, plus a
 `LandVehicle.Awake` null reference during a period when Rain's Car Mod was
-re-registering assets. Timing alone does not prove which mod caused that
-exception. Polyfill already reports and attempts compatibility repairs in that
-session; S1CORE does not replace them. Investigate these independently with
-specific versions and minimal reproductions before applying any fix.
+re-registering assets. Specifically, Rain's Car Mod v1.1.0 logs IL2CPP
+coroutine-wrapper warnings at 06:13:21.043, then “Re-registering all assets”
+at 06:13:21.047; the null reference follows at 06:13:21.097 inside the game's
+`ScheduleOne.Vehicles.LandVehicle.Awake` user logic. Rain injects its dealer
+interface afterward. This is strong timing evidence, not a Rain call frame or
+proof of which prefab/reference is null. Polyfill is also present and reports
+other repairs in this session; S1CORE does not replace it or treat it as a
+requirement. Investigate the other patch failures independently with specific
+versions and minimal reproductions before applying any fix.
 
 An earlier issue #2 log reached the `Menu` scene but reported that S1CORE
 could not load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
@@ -191,16 +206,18 @@ arbitrary custom menus navigable, add pet/interact actions to cat mods, or
 rewrite existing prompt labels; those require UI-specific or mod-specific
 adapters and in-game validation.
 
-The user identified the `LandVehicle.Awake` error as associated with Rain's
-Car Dealership mod. In the newest log, Rain's mod logs “Re-registering all
-assets” immediately before the exception, and injects its dealership interface
-afterward. The exception itself is thrown by the game's `LandVehicle.Awake`
-managed trampoline; its stack does not show the Rain call site or identify the
-vehicle/prefab or null member. The public game source is a stub with an empty
-`Awake` body. Do not suppress this exception or skip vehicle initialization:
-first capture the affected prefab/required-component state and compare a run
-with Rain disabled; then add a version- and prefab-specific fix only after
-identifying the missing prerequisite.
+The user identifies the `LandVehicle.Awake` error as associated with Rain's
+Car Dealership mod. The uploaded stack shows the game's native-to-managed
+`LandVehicle.Awake` trampoline, not a Rain call frame, and does not identify
+the vehicle/prefab or null member. The built-in, disabled-by-default
+**Diagnose LandVehicle.Awake errors** option adds a finalizer only when enabled;
+it attempts to log the first failing instance and returns the original
+exception unchanged. The IL2CPP trampoline may not expose it to Harmony, so
+verify that the extra line appears. This is diagnostic groundwork, not a fix.
+Use it to identify the affected prefab/component, then compare the same load
+with Rain disabled; implement a version- and prefab-specific compatibility fix
+only after the missing prerequisite is established. Do not suppress the
+exception or skip vehicle initialization.
 
 ## Work still needed
 
@@ -249,6 +266,8 @@ To move toward broader, safe compatibility, the next work should be:
     focus-navigation adapters for phone UIs that need them, per-mod action
     adapters for mods that poll keyboard input (such as cat pet/interact
     actions), and rebinding-aware prompts through the game's prompt manager.
+    Use the controller-specific action and current-input prompt helpers where
+    the target mod exposes a Unity Input System action.
     Do not claim universal support without testing each target mod's input
     path, UI, and control scheme.
 10. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,

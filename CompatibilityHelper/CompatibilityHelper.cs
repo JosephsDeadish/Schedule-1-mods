@@ -18,8 +18,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
+    private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private bool capApplied;
     private bool runtimeInitialized;
+    private bool vehicleDiagnosticAttempted;
     private int previousCap;
     private int appliedCap;
     private Func<int>? getFrameRate;
@@ -49,8 +51,11 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
         controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or left stick.");
+        diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
+            "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         runtimeInitialized = true;
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
+        TryEnableVehicleDiagnostics();
 
         try
         {
@@ -103,6 +108,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
+        SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
@@ -120,6 +126,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (!runtimeInitialized)
             return;
 
+        TryEnableVehicleDiagnostics();
         phoneScroller?.Tick(controllerPhoneScrolling.Value, getFrameTime?.Invoke() ?? 1f / 60f);
 
         if (getFrameRate != null && setFrameRate != null)
@@ -168,6 +175,17 @@ public sealed class CompatibilityHelperMod : MelonMod
             monitorFrameSpikes.Value = false;
             LoggerInstance.Warning($"Frame spike monitoring stopped after a Unity timing error: {ex.Message}");
         }
+    }
+
+    private void TryEnableVehicleDiagnostics()
+    {
+        if (vehicleDiagnosticAttempted || diagnoseVehicleAwake?.Value != true)
+            return;
+
+        vehicleDiagnosticAttempted = true;
+        VehicleAwakeDiagnostics.TryInstall(HarmonyInstance,
+            () => diagnoseVehicleAwake.Value,
+            message => LoggerInstance.Msg(message));
     }
 
     public override void OnDeinitializeMelon() => RestoreCap();

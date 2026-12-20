@@ -8,6 +8,8 @@ public static class ControllerCompatibility
     private const string InputSystemAssemblyName = "Unity.InputSystem";
     private static readonly ConcurrentDictionary<Type, ActionAccessors> ActionAccessorsByType = new();
     private static readonly Lazy<PropertyInfo?> CurrentGamepadProperty = new(FindCurrentGamepadProperty);
+    private static readonly Lazy<Type?> GamepadType = new(() =>
+        FindInputSystemType("UnityEngine.InputSystem.Gamepad"));
     private static readonly Lazy<Type?> RebindingExtensionsType = new(FindRebindingExtensionsType);
 
     public static bool IsControllerConnected
@@ -35,6 +37,29 @@ public static class ControllerCompatibility
 
             MethodInfo? method = ActionAccessorsByType.GetOrAdd(action.GetType(), FindActionAccessors).WasPressedThisFrame;
             return method?.Invoke(action, null) is true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool WasGamepadActionPressedThisFrame(object? actionOrReference)
+    {
+        try
+        {
+            object? action = GetAction(actionOrReference);
+            if (action == null)
+                return false;
+
+            ActionAccessors accessors = ActionAccessorsByType.GetOrAdd(action.GetType(), FindActionAccessors);
+            if (accessors.WasPressedThisFrame?.Invoke(action, null) is not true)
+                return false;
+
+            object? control = accessors.ActiveControl?.GetValue(action);
+            object? device = control?.GetType().GetProperty("device", BindingFlags.Public | BindingFlags.Instance)
+                ?.GetValue(control);
+            return device != null && GamepadType.Value?.IsInstanceOfType(device) == true;
         }
         catch
         {
@@ -82,6 +107,12 @@ public static class ControllerCompatibility
         }
     }
 
+    public static string? GetBindingDisplayStringForCurrentInput(
+        object? actionOrReference,
+        string keyboardControlScheme = "Keyboard&Mouse")
+        => GetBindingDisplayString(actionOrReference,
+            IsControllerConnected ? "Gamepad" : keyboardControlScheme);
+
     private static object? GetAction(object? actionOrReference)
     {
         if (actionOrReference == null)
@@ -99,6 +130,7 @@ public static class ControllerCompatibility
         return new ActionAccessors(
             type.GetProperty("action", flags),
             type.GetMethod("WasPressedThisFrame", flags, null, Type.EmptyTypes, null),
+            type.GetProperty("activeControl", flags),
             type.GetMethod("GetBindingDisplayString", flags, null, new[] { typeof(string) }, null)
                 ?? type.GetMethod("GetBindingDisplayString", flags, null, Type.EmptyTypes, null));
     }
@@ -147,5 +179,6 @@ public static class ControllerCompatibility
     private sealed record ActionAccessors(
         PropertyInfo? Action,
         MethodInfo? WasPressedThisFrame,
+        PropertyInfo? ActiveControl,
         MethodInfo? GetBindingDisplayString);
 }
