@@ -51,10 +51,11 @@ at a time.
 
 ### Install and use
 
-Install MelonLoader 0.7.3 and
+Install MelonLoader 0.7.3 for IL2CPP. Install the built `S1CORE.dll` into
+the game's `Mods` folder, then restart the game. Install
 [ModSettings](https://thunderstore.io/c/schedule-i/p/holyfurries/ModSettings/)
-0.3.1 or later for IL2CPP. Install the built `S1CORE.dll` into
-the game's `Mods` folder alongside `ModSettings.dll`, then restart the game.
+0.3.1 or later alongside it to enable the in-game controls. Without ModSettings,
+S1CORE's diagnostics still run, but its settings menu is unavailable.
 When upgrading from Compatibility Helper, remove the old
 `CompatibilityHelper.dll` first; do not install both. Existing preferences are
 retained in the `[CompatibilityHelper]` category.
@@ -78,7 +79,7 @@ repository's **Actions** tab, choose **Test build**, and select the successful
 run for the commit you want to test. Download the
 **S1CORE-test-build** artifact at the bottom of the run page.
 Extract it and copy `Mods/S1CORE.dll` to the game's `Mods` folder.
-Install MelonLoader and ModSettings separately as described above; they are not
+Install MelonLoader separately. ModSettings is optional at runtime and is not
 included in the artifact. GitHub artifacts expire after 30 days; rerun the
 workflow to create a fresh one. Test builds are not automatically approved
 releases, and GitHub Actions must be enabled for the repository.
@@ -141,6 +142,14 @@ re-registering assets. Timing alone does not prove which mod caused that
 exception. Polyfill already reports and attempts compatibility repairs in that
 session; S1CORE does not replace them. Investigate these independently with
 specific versions and minimal reproductions before applying any fix.
+
+A later issue #2 log reaches the `Menu` scene but reports that S1CORE cannot
+load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
+`NullReferenceException` entries in `OnUpdate`. This is a startup dependency
+failure in S1CORE, not evidence that the game entered gameplay or froze. The
+settings menu is now isolated as optional: without ModSettings, S1CORE keeps
+its diagnostics initialized, logs one warning, and stops updates if core
+initialization itself fails.
 
 ## Work still needed
 

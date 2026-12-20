@@ -1,8 +1,10 @@
 using MelonLoader;
 using ModSettings;
+using System.Runtime.CompilerServices;
 
 [assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "S1CORE", "0.2.0", "Schedule-1-mods")]
 [assembly: MelonGame("TVGS", "Schedule I")]
+[assembly: MelonOptionalDependencies("ModSettings")]
 
 namespace CompatibilityHelper;
 
@@ -13,8 +15,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
-    private MelonPreferences_Entry<bool>? monitorSceneInitialization;
+    private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private bool capApplied;
+    private bool runtimeInitialized;
     private int previousCap;
     private int appliedCap;
     private Func<int>? getFrameRate;
@@ -34,6 +37,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         monitorFrameSpikes = preferences.CreateEntry("MonitorFrameSpikes", false);
         frameSpikeThreshold = preferences.CreateEntry("FrameSpikeThresholdMs", 100);
         monitorSceneInitialization = preferences.CreateEntry("MonitorSceneInitialization", false);
+        runtimeInitialized = true;
 
         try
         {
@@ -53,6 +57,19 @@ public sealed class CompatibilityHelperMod : MelonMod
             LoggerInstance.Warning($"Unity frame diagnostics unavailable: {ex.Message}");
         }
 
+        try
+        {
+            OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
+        }
+        catch (Exception ex)
+        {
+            ReportSettingsUnavailable(ex);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RegisterSettingsMenu()
+    {
         Settings.toggle(ModName, "Enable FPS cap", capEnabled);
         Settings.slider(ModName, "FPS cap", frameRate, 30, 240);
         Settings.toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
@@ -65,8 +82,16 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);
     }
 
+    private void ReportSettingsUnavailable(Exception ex)
+    {
+        LoggerInstance.Warning($"Settings menu unavailable; S1CORE diagnostics remain active. Install a compatible ModSettings build to enable in-game controls. ({ex.GetType().Name}: {ex.Message})");
+    }
+
     public override void OnUpdate()
     {
+        if (!runtimeInitialized)
+            return;
+
         if (getFrameRate != null && setFrameRate != null)
         {
             if (!capEnabled.Value)

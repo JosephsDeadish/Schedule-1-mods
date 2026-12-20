@@ -37,3 +37,16 @@ Check(patchDescription.Contains("before: other.mod | after: -"), "Patch ordering
 string unknownPatch = PatchSnapshotFormatting.Format("prefix", null, null, 0, 0, null, null);
 Check(unknownPatch.Contains("owner: (unknown) | patch: (unknown)") && unknownPatch.Contains("before: - | after: -"), "Missing patch metadata must be handled.");
 Console.WriteLine("Patch snapshot formatting checks passed.");
+
+bool optionalFeatureRan = false;
+Check(OptionalFeature.TryRun(() => optionalFeatureRan = true, _ => throw new InvalidOperationException()),
+    "Available optional features must run successfully.");
+Check(optionalFeatureRan, "The optional feature action did not run.");
+
+bool failureReported = false;
+bool optionalFeatureAvailable = OptionalFeature.TryRun(
+    () => throw new FileNotFoundException("Optional dependency missing."),
+    ex => failureReported = ex is FileNotFoundException);
+Check(!optionalFeatureAvailable && failureReported,
+    "Unavailable optional features must report the failure without propagating it.");
+Console.WriteLine("Optional feature isolation checks passed.");
