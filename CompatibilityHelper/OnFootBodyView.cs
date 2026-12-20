@@ -101,6 +101,7 @@ internal sealed class OnFootBodyViewController
     }
 
     internal bool HasFailed => failed;
+    internal bool IsApplied => applied != null;
 
     internal void BeforeVehicleEntry(int? playerKey)
     {
@@ -405,6 +406,20 @@ internal static class OnFootBodyViewRuntime
         else
             lastBinding.SetTarget(binding);
         return binding;
+    }
+
+    internal static bool IsEligibleCamera(object camera)
+    {
+        try
+        {
+            Type cameraType = FindGameType(CameraTypeNames);
+            object? currentCamera = ReadMember(cameraType, null, "Instance", isStatic: true);
+            return ReferenceEquals(camera, currentCamera) && Capture()?.Eligible == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static Type FindGameType(params string[] names)

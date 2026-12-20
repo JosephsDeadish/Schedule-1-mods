@@ -372,6 +372,7 @@ UnityEngine.EventSystems.EventSystem.current = null;
 Console.WriteLine("Controller phone scroller checks passed.");
 ControllerPhoneScrollerMetadataTests.Run();
 ControllerPhoneScrollerAssemblyTests.Run();
+FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();

@@ -23,6 +23,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
+    private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
+    private MelonPreferences_Entry<int> firstPersonCameraForwardOffset = null!;
     private MelonPreferences_Entry<bool> detectMainThreadStalls = null!;
     private MelonPreferences_Entry<int> mainThreadStallThresholdMs = null!;
     private bool runtimeInitialized;
@@ -85,6 +87,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
             "On-foot first-person body view (experimental)",
             "Show the local avatar body and hide its head only on foot in the default camera mode. Off by default; restores only state it still owns.");
+        firstPersonCameraVerticalOffset = CreatePreference(preferences, legacyPreferences, "FirstPersonCameraVerticalOffsetCm", 0,
+            "First-person camera height offset (cm)", "Move the rendered camera up or down while the experimental on-foot body view is active.");
+        firstPersonCameraForwardOffset = CreatePreference(preferences, legacyPreferences, "FirstPersonCameraForwardOffsetCm", 0,
+            "First-person camera forward offset (cm)", "Move the rendered camera forward or backward while the experimental on-foot body view is active.");
         detectMainThreadStalls = CreatePreference(preferences, legacyPreferences, "DetectMainThreadStalls", false,
             "Detect main-thread stalls", "Use a lightweight managed watchdog to detect missed Unity Update heartbeats. Reports are logged after the main thread resumes.");
         mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
@@ -173,6 +179,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
+        SettingsMenuIntegration.Slider(ModName, "First-person camera height offset (cm)", firstPersonCameraVerticalOffset, -25, 25);
+        SettingsMenuIntegration.Slider(ModName, "First-person camera forward offset (cm)", firstPersonCameraForwardOffset, -25, 25);
         SettingsMenuIntegration.Toggle(ModName, "Detect main-thread stalls", detectMainThreadStalls);
         SettingsMenuIntegration.Slider(ModName, "Main-thread stall threshold (ms)", mainThreadStallThresholdMs, 250, 5000);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
@@ -227,6 +235,13 @@ public sealed class CompatibilityHelperMod : MelonMod
         onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
+        bool cameraOffsetActive = onFootFirstPersonBodyView.Value && onFootBodyView?.IsApplied == true;
+        OnFootFirstPersonCameraOffset.Configure(
+            cameraOffsetActive,
+            firstPersonCameraVerticalOffset.Value,
+            firstPersonCameraForwardOffset.Value);
+        if (cameraOffsetActive)
+            OnFootFirstPersonCameraOffset.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
 
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()

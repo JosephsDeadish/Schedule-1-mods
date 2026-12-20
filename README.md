@@ -229,7 +229,17 @@ present (and array lengths where available). A missing or null reference is
 only a clue: availability and initialization vary by game version, and a
 present Unity wrapper may still refer to a destroyed object.
 S1CORE has an experimental, opt-in **On-foot first-person body view** setting,
-off by default. It leaves the camera itself alone. While enabled, it only
+off by default. Two camera offset settings are available with it:
+**First-person camera height offset (cm)** and
+**First-person camera forward offset (cm)**, each clamped to -25 through 25 cm
+and defaulting to zero. Offsets are applied relative to the rendered camera's
+current up/forward directions after `PlayerCamera.LateUpdate`, only while
+S1CORE owns the eligible on-foot body view. This follows the game's per-frame
+camera update rather than accumulating position changes. A camera postfix may
+conflict with other camera mods or affect collision and aiming; these controls
+have not been validated in-game.
+
+While body view is enabled, it only
 shows the local avatar and hides its head when the local player has no vehicle
 or vehicle seat, is not skating or ragdolled, and the game camera is in its
 default mode with avatar viewing, free camera, and the camera's transform
@@ -257,7 +267,10 @@ missing. API names were checked against public Schedule I mod source:
 [0.4.7 local body visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-PropHunt/blob/bf4624e71a109ec1fd6daf5dce7d0c5f1e7cc7c9/Compat/BodyVisibility.cs)
 and [Chassis' local head visibility handling](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/blob/ee90e5f032a49965445d7d6627bd538dd81bf117/Seating/FirstPersonView.cs).
 The game-state gates use public game API names, but this feature has not been
-validated in-game. The previous `StartVehiclesInFirstPerson` Chassis
+validated in-game. Camera offsets do not filter attacks against the local
+avatar, hide duplicate avatar arms or held models, or repair game/mod
+interaction raycasts; those require game-specific, tested adapters. The
+previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.
 
