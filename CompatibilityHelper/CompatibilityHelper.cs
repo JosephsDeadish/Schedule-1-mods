@@ -18,6 +18,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
+    private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private bool capApplied;
     private bool runtimeInitialized;
     private int previousCap;
@@ -30,6 +31,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private bool wasMonitoring;
     private int sampledThreshold;
     private readonly List<PendingScene> pendingScenes = new();
+    private ControllerPhoneScroller? phoneScroller;
 
     public override void OnInitializeMelon()
     {
@@ -46,7 +48,10 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Frame spike threshold (ms)", "Count frame intervals at or above this threshold.");
         monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
+        controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
+            "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's D-pad or left stick.");
         runtimeInitialized = true;
+        phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
 
         try
         {
@@ -98,6 +103,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         Settings.slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         Settings.toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
+        Settings.toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         Settings.button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
@@ -114,6 +120,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         if (!runtimeInitialized)
             return;
+
+        phoneScroller?.Tick(controllerPhoneScrolling.Value, getFrameTime?.Invoke() ?? 1f / 60f);
 
         if (getFrameRate != null && setFrameRate != null)
         {

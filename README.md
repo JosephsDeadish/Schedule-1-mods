@@ -34,11 +34,12 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - A manual report of registered MelonLoader mods and plugins, their versions,
   authors, and loader-created Harmony IDs. The report can help identify
   installed frameworks, but does not check whether they are compatible.
-- A dependency-free controller interop API for other mod authors to check for
-  a connected gamepad, poll their existing Unity Input System actions, and
-  retrieve the binding display text for a control scheme. Mods must explicitly
-  integrate their own actions and prompts; this does not automatically add
-  controller support to third-party code.
+- Controller-driven vertical scrolling for the selected phone UI panel when a
+  gamepad is connected. D-pad presses step the selected phone list; the left
+  stick scrolls it continuously. The setting is on by default and can be
+  disabled. Other mod authors can also use the dependency-free controller
+  interop API to detect a connected gamepad, poll existing Unity Input System
+  actions, and retrieve binding display text for a control scheme.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.
@@ -66,7 +67,10 @@ display helper requests the action's binding for the named control scheme and
 respects the action's current binding overrides. Integrating mods must still
 connect the action to their own behavior and refresh displayed prompts when
 their UI or bindings change. No controller support is injected into unrelated
-mods.
+mods. S1CORE's built-in phone scroller operates only on an active phone
+`ScrollRect` and prefers the ScrollRect containing the currently selected UI
+element; it will not guess if multiple phone lists are active and none is
+selected.
 
 ### Install and use
 
@@ -92,8 +96,9 @@ To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report**. Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
-the FPS cap. If the Mods tab cannot be built, consult the log and edit the
-preferences file directly.
+the FPS cap. **Controller phone scrolling** is enabled by default; disable it
+if it conflicts with another phone scrolling mod. If the Mods tab cannot be
+built, consult the log and edit the preferences file directly.
 
 ### Download a test build
 
@@ -182,10 +187,22 @@ PhoneScroll 1.4.1 is also present in the log, but the log does not establish
 whether phone scrolling or controller navigation is working.
 
 The controller API in this build is an integration surface for mods that
-explicitly use Unity Input System actions. It does not inject inputs into
-arbitrary mods, make every phone app scrollable, add pet/interact actions, or
-rewrite existing prompt labels. Those require UI-specific or mod-specific
-adapters, and should be tested with each target mod and game version.
+explicitly use Unity Input System actions. S1CORE now also scrolls the active
+phone `ScrollRect` with the gamepad D-pad or left stick. It does not make
+arbitrary custom menus navigable, add pet/interact actions to cat mods, or
+rewrite existing prompt labels; those require UI-specific or mod-specific
+adapters and in-game validation.
+
+The user identified the `LandVehicle.Awake` error as associated with Rain's
+Car Dealership mod. In the newest log, Rain's mod logs “Re-registering all
+assets” immediately before the exception, and injects its dealership interface
+afterward. The exception itself is thrown by the game's `LandVehicle.Awake`
+managed trampoline; its stack does not show the Rain call site or identify the
+vehicle/prefab or null member. The public game source is a stub with an empty
+`Awake` body. Do not suppress this exception or skip vehicle initialization:
+first capture the affected prefab/required-component state and compare a run
+with Rain disabled; then add a version- and prefab-specific fix only after
+identifying the missing prerequisite.
 
 ## Work still needed
 
@@ -228,16 +245,21 @@ To move toward broader, safe compatibility, the next work should be:
    Mod Manager & Phone App integration in-game; decide whether Mono is in
    scope, test each backend and game/loader version independently, and add
    validated package metadata for in-game mod managers.
-9. **Develop controller adapters:** Use the new Input System interop surface
-    to add and test gamepad navigation and scrolling for the phone and other
-    UGUI surfaces. Add per-mod action adapters for mods that poll keyboard
-    input, including pet/interact actions, and register rebinding-aware prompts
-    with the game's prompt manager. Do not claim universal support without
-    testing each mod's input path, UI, and control scheme.
+9. **Expand controller support:** Test the phone scroller in-game and against
+    PhoneScroll and Mod Manager. Add focus navigation for phone and other UGUI
+    surfaces, per-mod action adapters for mods that poll keyboard input (such
+    as pet/interact actions), and rebinding-aware prompts through the game's
+    prompt manager. Do not claim universal support without testing each target
+    mod's input path, UI, and control scheme.
 10. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
    Personnel, SideHustle and MeshVault through verified version-aware adapters;
    do not replace or duplicate their functionality.
-11. **Develop targeted modules:** Investigate Chassis and other vehicle mods,
+11. **Fix Rain's Dealership vehicle initialization:** Reproduce the reported
+    failure, identify which Rain prefab and required reference is null, compare
+    with Rain disabled, then implement and test a narrow version/prefab-specific
+    compatibility adapter. Validate registration, purchase, save/reload, and
+    multiplayer without swallowing `LandVehicle.Awake` exceptions.
+12. **Develop targeted modules:** Investigate Chassis and other vehicle mods,
     Based properties, Fortify systems, MapExpansions, NPC navigation and
     rendering with reproducible cases and game-side profiling. Preserve
     networking, essential simulation, NavMeshes, colliders and save data.

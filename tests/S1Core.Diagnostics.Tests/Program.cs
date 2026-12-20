@@ -81,6 +81,21 @@ Check(ControllerCompatibility.IsControllerConnected,
 UnityEngine.InputSystem.Gamepad.current = null;
 Console.WriteLine("Controller action adapter checks passed.");
 
+Check(Math.Abs(ControllerScrollMath.Advance(0.5f, 0, true, false, 1f) - 0.62f) < 0.0001f,
+    "D-pad up must advance phone scroll by one step.");
+Check(Math.Abs(ControllerScrollMath.Advance(0.5f, 0, false, true, 1f) - 0.38f) < 0.0001f,
+    "D-pad down must move phone scroll by one step.");
+Check(Math.Abs(ControllerScrollMath.Advance(0.5f, 0.5f, false, false, 0.1f) - 0.575f) < 0.0001f,
+    "Left-stick scrolling must be proportional to the frame interval.");
+Check(ControllerScrollMath.Advance(0.5f, 0.1f, false, false, 0.1f) == 0.5f,
+    "Small stick input inside the dead zone must not scroll.");
+Check(ControllerScrollMath.Advance(0.98f, 0, true, false, 1f) == 1f
+    && ControllerScrollMath.Advance(0.02f, 0, false, true, 1f) == 0f,
+    "Phone scrolling must remain within the normalized bounds.");
+Check(ControllerScrollMath.Advance(0.5f, 1, false, false, float.NaN) == 0.5f,
+    "Invalid frame intervals must not cause phone scrolling.");
+Console.WriteLine("Controller phone scroll checks passed.");
+
 sealed class FakeControllerActionReference(FakeControllerAction action)
 {
     public FakeControllerAction action { get; } = action;
