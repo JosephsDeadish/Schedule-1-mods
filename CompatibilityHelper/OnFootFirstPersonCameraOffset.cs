@@ -19,7 +19,7 @@ internal static class OnFootFirstPersonCameraOffset
     private static Action<string>? logger;
     private static bool warned;
 
-    internal static bool TryInstall(Harmony harmony, Action<string> warningLogger)
+    internal static bool TryInstall(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
         logger = warningLogger;
         if (installAttempted)
