@@ -19,13 +19,13 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
-    private bool capApplied;
     private bool runtimeInitialized;
     private bool vehicleDiagnosticAttempted;
-    private int previousCap;
-    private int appliedCap;
+    private bool? lastLoggedCapEnabled;
+    private int lastLoggedFrameRate;
     private Func<int>? getFrameRate;
     private Action<int>? setFrameRate;
+    private FrameRateCapController? frameRateCap;
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
     private int[] collectionBaseline = new int[3];
@@ -40,7 +40,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
-            "Enable FPS cap", "Apply the configured Unity frame-rate cap.");
+            "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
             "FPS cap", "Target frame rate when the FPS cap is enabled.");
         monitorFrameSpikes = CreatePreference(preferences, legacyPreferences, "MonitorFrameSpikes", false,
@@ -64,6 +64,7 @@ public sealed class CompatibilityHelperMod : MelonMod
                 ?? throw new MissingMemberException(application.FullName, "targetFrameRate");
             getFrameRate = (Func<int>)targetFrameRate.GetMethod!.CreateDelegate(typeof(Func<int>));
             setFrameRate = (Action<int>)targetFrameRate.SetMethod!.CreateDelegate(typeof(Action<int>));
+            frameRateCap = new FrameRateCapController(getFrameRate, setFrameRate);
 
             var time = Type.GetType("UnityEngine.Time, UnityEngine.CoreModule", throwOnError: true)!;
             var unscaledDeltaTime = time.GetProperty("unscaledDeltaTime")
@@ -72,7 +73,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         catch (Exception ex)
         {
-            LoggerInstance.Warning($"Unity frame diagnostics unavailable: {ex.Message}");
+            LoggerInstance.Warning($"Unity frame-rate cap and frame timing unavailable: {ex.Message}");
         }
 
         try
@@ -129,25 +130,18 @@ public sealed class CompatibilityHelperMod : MelonMod
         TryEnableVehicleDiagnostics();
         phoneScroller?.Tick(controllerPhoneScrolling.Value, getFrameTime?.Invoke() ?? 1f / 60f);
 
-        if (getFrameRate != null && setFrameRate != null)
+        bool capIsEnabled = capEnabled.Value;
+        int targetFrameRate = Math.Clamp(frameRate.Value, 30, 240);
+        frameRateCap?.Update(capIsEnabled, targetFrameRate);
+        if (frameRateCap != null
+            && (lastLoggedCapEnabled != capIsEnabled
+                || capIsEnabled && lastLoggedFrameRate != targetFrameRate))
         {
-            if (!capEnabled.Value)
-            {
-                RestoreCap();
-            }
-            else
-            {
-                int target = Math.Clamp(frameRate.Value, 30, 240);
-                if (!capApplied || target != appliedCap)
-                {
-                    if (!capApplied || getFrameRate() != appliedCap)
-                        previousCap = getFrameRate();
-
-                    setFrameRate(target);
-                    appliedCap = target;
-                    capApplied = true;
-                }
-            }
+            LoggerInstance.Msg(capIsEnabled
+                ? $"FPS cap requested: {targetFrameRate} FPS via Unity Application.targetFrameRate."
+                : "FPS cap disabled.");
+            lastLoggedCapEnabled = capIsEnabled;
+            lastLoggedFrameRate = targetFrameRate;
         }
 
         if (!monitorFrameSpikes.Value || getFrameTime == null)
@@ -225,15 +219,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg($"Scene initialization interval: {sceneName} (build {buildIndex}), {elapsedMs:F1} ms between MelonLoader scene-loaded and scene-initialized callbacks.");
     }
 
-    private void RestoreCap()
-    {
-        if (!capApplied)
-            return;
-
-        if (getFrameRate != null && setFrameRate != null && getFrameRate() == appliedCap)
-            setFrameRate(previousCap);
-        capApplied = false;
-    }
+    private void RestoreCap() => frameRateCap?.Restore();
 
     private void LogOverlappingPatches()
     {

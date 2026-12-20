@@ -99,7 +99,11 @@ To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
 for a while, then select **Report**. Optionally enable **Log scene init
 intervals** to log callback timings when scenes load. Optionally enable and set
-the FPS cap. **Controller phone scrolling** is enabled by default; disable it
+the FPS cap. While enabled, S1CORE reapplies its target if another mod changes
+Unity's `Application.targetFrameRate`; this can conflict with other frame-rate
+mods. The cap requests a target and does not guarantee that VSync or other
+runtime limits will permit it, and it does not reduce the work causing
+performance spikes or improve load times. **Controller phone scrolling** is enabled by default; disable it
 if it conflicts with another phone scrolling mod. If the Mods tab cannot be
 built, consult the log and edit the preferences file directly. For the reported
 Rain vehicle error, enable **Diagnose LandVehicle.Awake errors** before

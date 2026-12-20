@@ -30,6 +30,23 @@ stats.Add(20, 100);
 Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample requirements failed.");
 Console.WriteLine("Frame statistics checks passed.");
 
+int targetFrameRate = 60;
+var cap = new FrameRateCapController(() => targetFrameRate, value => targetFrameRate = value);
+cap.Update(true, 120);
+Check(targetFrameRate == 120, "Enabling the cap must set the requested target.");
+targetFrameRate = 90;
+cap.Update(true, 120);
+Check(targetFrameRate == 120, "The cap must reassert its target after an external change.");
+cap.Update(true, 144);
+Check(targetFrameRate == 144, "Changing the cap target must apply the new value.");
+cap.Update(false, 144);
+Check(targetFrameRate == 60, "Disabling the cap must restore the value captured before enabling.");
+cap.Update(true, 120);
+targetFrameRate = 90;
+cap.Update(false, 120);
+Check(targetFrameRate == 90, "Disabling the cap must not overwrite an external value.");
+Console.WriteLine("FPS cap checks passed.");
+
 string patchDescription = PatchSnapshotFormatting.Format("transpiler", "mod.id", typeof(string).GetMethod(nameof(string.ToString), Type.EmptyTypes), 400, 2, new[] { "other.mod" }, Array.Empty<string>());
 Check(patchDescription.Contains("transpiler | owner: mod.id"), "Patch category and owner must be reported.");
 Check(patchDescription.Contains("System.String") && patchDescription.Contains("priority: 400 | index: 2"), "Patch identity and ordering metadata must be reported.");

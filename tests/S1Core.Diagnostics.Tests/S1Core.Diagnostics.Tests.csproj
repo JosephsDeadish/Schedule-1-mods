@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="../../CompatibilityHelper/FrameStatistics.cs" Link="FrameStatistics.cs" />
+    <Compile Include="../../CompatibilityHelper/FrameRateCapController.cs" Link="FrameRateCapController.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
