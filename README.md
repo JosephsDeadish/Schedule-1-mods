@@ -9,8 +9,9 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   a conflict. Run the scan again after loading a save to include later patches.
 - An optional FPS cap, off by default, to help with frame pacing. While
   enabled it reapplies Unity's `Application.targetFrameRate` if it changes;
-  it does not change VSync, which may take precedence. Disabling the cap
-  restores the previous value unless another mod has changed it.
+  VSync may take precedence. A separate, off-by-default setting temporarily
+  disables Unity VSync while the cap is active. Disabling either override
+  restores its previous value unless another mod has changed it.
 - Optional frame-spike monitoring, off by default. It counts Unity frame
   intervals that meet the configured threshold and records average and longest
   frame times. Use **Report** in Settings > Mods to write a summary to the
@@ -76,7 +77,8 @@ on an active phone
 element; it will not guess if multiple phone lists are active and none is
 selected.
 Horizontal-only controller input does not trigger a phone-list search, and
-the selected phone list is used without searching all UI objects.
+the selected phone list is used without searching all UI objects. Cached
+fallback lists expire while idle and are refreshed on the next scroll input.
 
 ### Install and use
 
@@ -104,7 +106,13 @@ intervals** to log callback timings when scenes load. Optionally enable and set
 the FPS cap. While enabled, S1CORE reapplies its target if another mod changes
 Unity's `Application.targetFrameRate`; this can conflict with other frame-rate
 mods. The cap requests a target and does not guarantee that VSync or other
-runtime limits will permit it, and it does not reduce the work causing
+runtime limits will permit it. To let the cap work when Unity VSync is active,
+optionally enable **Disable VSync while FPS cap is enabled** (or set
+`DisableVSyncForFrameRateCap = true` under `[S1CORE]`). This may cause screen
+tearing and can conflict with other mods changing VSync; S1CORE reasserts the
+override while active and restores the previous count if still in control
+when disabled. It cannot override driver-level synchronization or guarantee
+an exact FPS. The cap does not reduce the work causing
 performance spikes or improve load times. **Controller phone scrolling** is enabled by default; disable it
 if it conflicts with another phone scrolling mod. If the Mods tab cannot be
 built, consult the log and edit the preferences file directly. For the reported

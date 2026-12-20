@@ -14,6 +14,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
+    private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
@@ -29,6 +30,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Func<int>? getFrameRate;
     private Action<int>? setFrameRate;
     private FrameRateCapController? frameRateCap;
+    private VSyncOverride? vSyncOverride;
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
     private int[] collectionBaseline = new int[3];
@@ -46,6 +48,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
             "FPS cap", "Target frame rate when the FPS cap is enabled.");
+        disableVSyncForCap = CreatePreference(preferences, legacyPreferences, "DisableVSyncForFrameRateCap", false,
+            "Disable VSync while FPS cap is enabled", "Allow the FPS cap to control frame rate by temporarily disabling Unity VSync.");
         monitorFrameSpikes = CreatePreference(preferences, legacyPreferences, "MonitorFrameSpikes", false,
             "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
@@ -72,6 +76,19 @@ public sealed class CompatibilityHelperMod : MelonMod
         catch (Exception ex)
         {
             LoggerInstance.Warning($"Unity frame-rate cap unavailable: {ex.Message}");
+        }
+        try
+        {
+            var qualitySettings = Type.GetType("UnityEngine.QualitySettings, UnityEngine.CoreModule", throwOnError: true)!;
+            var vSyncCount = qualitySettings.GetProperty("vSyncCount")
+                ?? throw new MissingMemberException(qualitySettings.FullName, "vSyncCount");
+            var getVSyncCount = (Func<int>)vSyncCount.GetMethod!.CreateDelegate(typeof(Func<int>));
+            var setVSyncCount = (Action<int>)vSyncCount.SetMethod!.CreateDelegate(typeof(Action<int>));
+            vSyncOverride = new VSyncOverride(getVSyncCount, setVSyncCount);
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"Unity VSync override unavailable: {ex.Message}");
         }
         try
         {
@@ -114,6 +131,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
+        SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
         SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
@@ -165,6 +183,20 @@ public sealed class CompatibilityHelperMod : MelonMod
                 frameRateWarningLogged = true;
                 LoggerInstance.Warning($"FPS cap disabled after a Unity frame-rate error: {ex.GetType().Name}: {ex.Message}");
             }
+        }
+        try
+        {
+            vSyncOverride?.Update(capIsEnabled && frameRateCap != null && disableVSyncForCap.Value);
+        }
+        catch (Exception ex)
+        {
+            try { vSyncOverride?.Restore(); }
+            catch (Exception restoreException)
+            {
+                LoggerInstance.Warning($"Could not restore Unity VSync after an error: {restoreException.Message}");
+            }
+            vSyncOverride = null;
+            LoggerInstance.Warning($"VSync override disabled after a Unity settings error: {ex.GetType().Name}: {ex.Message}");
         }
         if (frameRateCap != null
             && (lastLoggedCapEnabled != capIsEnabled
@@ -275,7 +307,11 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg($"Scene initialization interval: {sceneName} (build {buildIndex}), {elapsedMs:F1} ms between MelonLoader scene-loaded and scene-initialized callbacks.");
     }
 
-    private void RestoreCap() => frameRateCap?.Restore();
+    private void RestoreCap()
+    {
+        try { frameRateCap?.Restore(); }
+        finally { vSyncOverride?.Restore(); }
+    }
 
     private void LogOverlappingPatches()
     {
