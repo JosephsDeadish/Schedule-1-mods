@@ -521,8 +521,10 @@ public sealed class CompatibilityHelperMod : MelonMod
             .Select(melon => (Assembly: melon.MelonAssembly?.Assembly,
                 Owner: string.IsNullOrWhiteSpace(melon.Info?.Name) ? "(unnamed Melon)" : melon.Info.Name.Trim()))
             .Where(source => source.Assembly != null)
-            .Select(source => (source.Assembly!, source.Owner))
-            .Distinct()
+            .GroupBy(source => source.Assembly!)
+            .Select(group => (Assembly: group.Key,
+                Owner: string.Join(", ", group.Select(source => source.Owner).Distinct(StringComparer.Ordinal)))
+            )
             .ToArray();
 
         foreach (object? item in ControllerInputPatternScanner.Scan(sources))
@@ -551,8 +553,11 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
         }
 
-        foreach (ControllerInputFinding finding in controllerInputFindings)
+        const int maximumLoggedFindings = 500;
+        foreach (ControllerInputFinding finding in controllerInputFindings.Take(maximumLoggedFindings))
             LoggerInstance.Msg($"Controller pattern | mod: {finding.Owner} | {finding.Pattern} | {finding.TypeName}.{finding.MethodName}");
+        if (controllerInputFindings.Count > maximumLoggedFindings)
+            LoggerInstance.Msg($"Controller input inventory output limited to the first {maximumLoggedFindings} findings of {controllerInputFindings.Count} total.");
     }
 
     private void StartHarmonyScan(string name, IEnumerable<object?> scan)

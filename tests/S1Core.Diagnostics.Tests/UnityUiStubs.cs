@@ -101,6 +101,10 @@ namespace UnityEngine.UI
 
 namespace UnityEngine.EventSystems
 {
+    public interface IPointerClickHandler { }
+    public interface IDragHandler { }
+    public interface IScrollHandler { }
+
     public sealed class EventSystem
     {
         public static EventSystem? current { get; set; }

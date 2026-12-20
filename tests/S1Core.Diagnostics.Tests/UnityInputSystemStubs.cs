@@ -9,6 +9,10 @@ public sealed class InputAction
 {
 }
 
+public sealed class InputActionMap
+{
+}
+
 public class Gamepad
 {
     public static Gamepad? current { get; set; }

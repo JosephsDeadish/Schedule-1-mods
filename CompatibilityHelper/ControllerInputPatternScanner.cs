@@ -28,6 +28,7 @@ internal static class ControllerInputPatternScanner
                 continue;
 
             Type[] types;
+            bool typesAvailable = true;
             try
             {
                 types = source.Assembly.GetTypes();
@@ -35,6 +36,16 @@ internal static class ControllerInputPatternScanner
             catch (ReflectionTypeLoadException ex)
             {
                 types = ex.Types.Where(type => type != null).Cast<Type>().ToArray();
+            }
+            catch
+            {
+                types = Array.Empty<Type>();
+                typesAvailable = false;
+            }
+            if (!typesAvailable)
+            {
+                yield return null;
+                continue;
             }
 
             foreach (Type type in types)
@@ -52,7 +63,6 @@ internal static class ControllerInputPatternScanner
                     if (pattern != null)
                         yield return new ControllerInputFinding(source.Owner, type.FullName ?? type.Name,
                             $"field {field.Name}", pattern);
-                    yield return null;
                 }
 
                 PropertyInfo[] properties;
@@ -68,7 +78,6 @@ internal static class ControllerInputPatternScanner
                     if (pattern != null)
                         yield return new ControllerInputFinding(source.Owner, type.FullName ?? type.Name,
                             $"property {property.Name}", pattern);
-                    yield return null;
                 }
 
                 Type[] interfaces;
@@ -80,7 +89,6 @@ internal static class ControllerInputPatternScanner
                     if (pattern != null)
                         yield return new ControllerInputFinding(source.Owner, type.FullName ?? type.Name,
                             $"interface {implementedInterface.Name}", pattern);
-                    yield return null;
                 }
 
                 MethodBase[] methods;
@@ -292,11 +300,19 @@ internal static class ControllerInputPatternScanner
                 or OperandType.InlineTok or OperandType.InlineType
                 or OperandType.ShortInlineR => 4,
             OperandType.InlineI8 or OperandType.InlineR => 8,
-            OperandType.InlineSwitch => position + 4 > il.Length
-                ? -1
-                : 4 + Math.Max(0, ReadInt32(il, position)) * 4,
+            OperandType.InlineSwitch => GetSwitchOperandSize(il, position),
             _ => -1
         };
+
+    private static int GetSwitchOperandSize(byte[] il, int position)
+    {
+        if (position + 4 > il.Length)
+            return -1;
+        int cases = ReadInt32(il, position);
+        if (cases < 0 || cases > (il.Length - position - 4) / 4)
+            return -1;
+        return 4 + cases * 4;
+    }
 
     private static int ReadInt32(byte[] bytes, int position)
         => bytes[position]

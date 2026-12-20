@@ -18,6 +18,9 @@ internal static class ControllerInputPatternScannerTests
         Check(ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.InputSystem.InputAction))
             == "Unity Input System action",
             "The scanner must recognize existing Input System actions.");
+        Check(ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.InputSystem.InputActionMap))
+            == "Unity Input System action",
+            "The scanner must recognize InputActionMap metadata.");
 
         object?[] inventory = ControllerInputPatternScanner.Scan(new[]
         {
@@ -28,8 +31,11 @@ internal static class ControllerInputPatternScannerTests
                 && finding.TypeName == typeof(KeyboardOnlyModFixture).FullName
                 && finding.MethodName == nameof(KeyboardOnlyModFixture.Update)
                 && finding.Pattern == "Legacy Unity keyboard/mouse input")
+            && inventory.OfType<ControllerInputFinding>().Any(finding =>
+                finding.TypeName == typeof(KeyboardOnlyModFixture).FullName
+                && finding.Pattern == "uGUI pointer-click handler")
             && inventory.Last() is ControllerPatternScanComplete,
-            "The inventory must attribute findings to their owning registered mod and complete.");
+            "The inventory must attribute input and UI findings to their owning registered mod and complete.");
         Console.WriteLine("Controller input pattern scanner checks passed.");
     }
 
@@ -40,7 +46,7 @@ internal static class ControllerInputPatternScannerTests
     }
 }
 
-internal static class KeyboardOnlyModFixture
+internal sealed class KeyboardOnlyModFixture : UnityEngine.EventSystems.IPointerClickHandler
 {
     public static bool Update(UnityEngine.KeyCode key)
         => UnityEngine.Input.GetKeyDown(key);
