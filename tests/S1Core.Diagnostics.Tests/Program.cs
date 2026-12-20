@@ -58,3 +58,36 @@ Check(!PreferenceMigration.GetInitialValue<bool>(false, true),
 Check(PreferenceMigration.GetInitialValue<int>(null, 60) == 60,
     "New preferences must use their configured defaults.");
 Console.WriteLine("Preference migration checks passed.");
+
+var pressedAction = new FakeControllerAction(true, "A");
+var actionReference = new FakeControllerActionReference(pressedAction);
+Check(ControllerCompatibility.WasActionPressedThisFrame(actionReference),
+    "Controller action references must report a pressed action.");
+Check(!ControllerCompatibility.WasActionPressedThisFrame(new FakeControllerAction(false, "B")),
+    "Unpressed actions must remain false.");
+Check(ControllerCompatibility.GetBindingDisplayString(actionReference) == "Gamepad:A",
+    "Controller action references must expose a binding label for the selected control scheme.");
+Check(!ControllerCompatibility.WasActionPressedThisFrame(null)
+    && ControllerCompatibility.GetBindingDisplayString(null) == null,
+    "Missing action references must be handled without throwing.");
+Check(ControllerCompatibility.GetBindingDisplayString(new UnityEngine.InputSystem.InputAction(), "Gamepad")
+    == "binding:Gamepad",
+    "Unity Input System binding display must be requested for the chosen control scheme.");
+Check(!ControllerCompatibility.IsControllerConnected,
+    "Controller detection must handle no connected gamepad.");
+UnityEngine.InputSystem.Gamepad.current = new UnityEngine.InputSystem.Gamepad();
+Check(ControllerCompatibility.IsControllerConnected,
+    "Controller detection must recognize the current gamepad.");
+UnityEngine.InputSystem.Gamepad.current = null;
+Console.WriteLine("Controller action adapter checks passed.");
+
+sealed class FakeControllerActionReference(FakeControllerAction action)
+{
+    public FakeControllerAction action { get; } = action;
+}
+
+sealed class FakeControllerAction(bool pressed, string binding)
+{
+    public bool WasPressedThisFrame() => pressed;
+    public string GetBindingDisplayString(string controlScheme) => $"{controlScheme}:{binding}";
+}

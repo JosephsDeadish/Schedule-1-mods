@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="../../CompatibilityHelper/FrameStatistics.cs" Link="FrameStatistics.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
     <Compile Include="../../CompatibilityHelper/PatchSnapshotFormatting.cs" Link="PatchSnapshotFormatting.cs" />
     <Compile Include="../../CompatibilityHelper/PreferenceMigration.cs" Link="PreferenceMigration.cs" />

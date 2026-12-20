@@ -34,6 +34,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - A manual report of registered MelonLoader mods and plugins, their versions,
   authors, and loader-created Harmony IDs. The report can help identify
   installed frameworks, but does not check whether they are compatible.
+- A dependency-free controller interop API for other mod authors to check for
+  a connected gamepad, poll their existing Unity Input System actions, and
+  retrieve the binding display text for a control scheme. Mods must explicitly
+  integrate their own actions and prompts; this does not automatically add
+  controller support to third-party code.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.
@@ -50,14 +55,26 @@ version. Other Harmony IDs may not map to a registered mod. Use the log
 alongside mod documentation, update mods, and isolate suspected conflicts one
 at a time.
 
+### Controller integration API
+
+Mods that choose to integrate can call
+`ControllerCompatibility.IsControllerConnected`,
+`ControllerCompatibility.WasActionPressedThisFrame(actionReference)`, and
+`ControllerCompatibility.GetBindingDisplayString(actionReference, "Gamepad")`.
+The action helper accepts a Unity Input System action or action reference; the
+display helper requests the action's binding for the named control scheme and
+respects the action's current binding overrides. Integrating mods must still
+connect the action to their own behavior and refresh displayed prompts when
+their UI or bindings change. No controller support is injected into unrelated
+mods.
+
 ### Install and use
 
-Install MelonLoader 0.7.3 for IL2CPP. Install the built `S1CORE.dll` into
-the game's `Mods` folder, then restart the game. Install
-[ModSettings](https://thunderstore.io/c/schedule-i/p/holyfurries/ModSettings/)
-0.3.1 or later alongside it to enable the ModSettings controls. Mod Manager &
-Phone App is also supported as an optional settings interface; its Config and
-Phone Settings screens discover S1CORE's MelonPreferences category
+MelonLoader 0.7.3 is the only required mod loader/runtime dependency for the
+IL2CPP build. Install the built `S1CORE.dll` into the game's `Mods` folder,
+then restart the game. ModSettings 0.3.1 or later and Mod Manager & Phone App
+are optional settings interfaces, not S1CORE runtime requirements. The latter's
+Config and Phone Settings screens discover S1CORE's MelonPreferences category
 automatically. Preference changes are read by S1CORE during updates, so the
 FPS cap and monitoring options do not require a separate manager API reference.
 Without either settings UI, S1CORE diagnostics still run and preferences can be
@@ -85,11 +102,11 @@ repository's **Actions** tab, choose **Test build**, and select the successful
 run for the commit you want to test. Download the
 **S1CORE-test-build** artifact at the bottom of the run page.
 Extract it and copy `Mods/S1CORE.dll` to the game's `Mods` folder.
-Install MelonLoader separately. ModSettings is optional at runtime and is not
-included in the artifact. Mod Manager & Phone App is optional and is not
-included either. GitHub artifacts expire after 30 days; rerun the workflow to
-create a fresh one. Test builds are not automatically approved releases, and
-GitHub Actions must be enabled for the repository.
+Install MelonLoader separately. No other mod is required; ModSettings and
+Mod Manager & Phone App are optional and are not included in the artifact.
+GitHub artifacts expire after 30 days; rerun the workflow to create a fresh
+one. Test builds are not automatically approved releases, and GitHub Actions
+must be enabled for the repository.
 
 ### Build
 
@@ -151,16 +168,24 @@ exception. Polyfill already reports and attempts compatibility repairs in that
 session; S1CORE does not replace them. Investigate these independently with
 specific versions and minimal reproductions before applying any fix.
 
-A later issue #2 log reaches the `Menu` scene but reports that S1CORE cannot
-load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
-`NullReferenceException` entries in `OnUpdate`. This is a startup dependency
-failure in S1CORE, not evidence that the game entered gameplay or froze. The
-settings menu is now isolated as optional: without ModSettings, S1CORE keeps
-its diagnostics initialized, logs one warning, and stops updates if core
-initialization itself fails. The optional Mod Manager & Phone App UI reads the
-same MelonPreferences settings; the category is named `[S1CORE]` so it matches
-the manager's documented mod-name discovery rule. Old values are migrated from
-`[CompatibilityHelper]`.
+An earlier issue #2 log reached the `Menu` scene but reported that S1CORE
+could not load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
+`NullReferenceException` entries in `OnUpdate`. Initialization is guarded and
+ModSettings is optional. The newest issue #2 log records one S1CORE warning
+because ModSettings is absent, but no S1CORE errors. It proceeds beyond the
+menu into gameplay; a separate `LandVehicle.Awake` null reference is logged
+during Rain's Car Mod asset re-registration. The log does not identify the
+cause of that vehicle exception. The optional Mod Manager & Phone App reads
+the same MelonPreferences settings; `[S1CORE]` follows its documented category
+discovery rule, and old values are migrated from `[CompatibilityHelper]`.
+PhoneScroll 1.4.1 is also present in the log, but the log does not establish
+whether phone scrolling or controller navigation is working.
+
+The controller API in this build is an integration surface for mods that
+explicitly use Unity Input System actions. It does not inject inputs into
+arbitrary mods, make every phone app scrollable, add pet/interact actions, or
+rewrite existing prompt labels. Those require UI-specific or mod-specific
+adapters, and should be tested with each target mod and game version.
 
 ## Work still needed
 
@@ -173,7 +198,8 @@ To move toward broader, safe compatibility, the next work should be:
 
 1. **Validate in Schedule I:** Check startup, both Mods menus, preference
    persistence, Harmony scans, scene timing, frame reports, and enabling,
-   changing, and disabling the FPS cap on the supported IL2CPP build.
+   changing, and disabling the FPS cap on the supported IL2CPP build. Verify
+   that no dependency other than MelonLoader is needed to start S1CORE.
 2. **Collect reproducible compatibility cases:** Record the game build,
    MelonLoader version, involved mod versions, relevant log excerpts, and exact
    steps for each failure. Test suspected conflicts with mods isolated and
@@ -202,10 +228,16 @@ To move toward broader, safe compatibility, the next work should be:
    Mod Manager & Phone App integration in-game; decide whether Mono is in
    scope, test each backend and game/loader version independently, and add
    validated package metadata for in-game mod managers.
-9. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
+9. **Develop controller adapters:** Use the new Input System interop surface
+    to add and test gamepad navigation and scrolling for the phone and other
+    UGUI surfaces. Add per-mod action adapters for mods that poll keyboard
+    input, including pet/interact actions, and register rebinding-aware prompts
+    with the game's prompt manager. Do not claim universal support without
+    testing each mod's input path, UI, and control scheme.
+10. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
    Personnel, SideHustle and MeshVault through verified version-aware adapters;
    do not replace or duplicate their functionality.
-10. **Develop targeted modules:** Investigate Chassis and other vehicle mods,
+11. **Develop targeted modules:** Investigate Chassis and other vehicle mods,
     Based properties, Fortify systems, MapExpansions, NPC navigation and
     rendering with reproducible cases and game-side profiling. Preserve
     networking, essential simulation, NavMeshes, colliders and save data.
