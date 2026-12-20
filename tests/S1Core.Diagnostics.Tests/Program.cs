@@ -80,6 +80,54 @@ Check(PreferenceMigration.GetInitialValue<int>(null, 60) == 60,
     "New preferences must use their configured defaults.");
 Console.WriteLine("Preference migration checks passed.");
 
+bool? chassisPreference = true;
+bool chassisPreferenceChanged = false;
+var firstPersonBridge = new OptionalPreferenceBridge(
+    () => chassisPreference,
+    value =>
+    {
+        chassisPreference = value;
+        chassisPreferenceChanged = true;
+    },
+    preferenceAlreadyConfigured: false,
+    initialRequestedValue: false);
+Check(firstPersonBridge.Synchronize(false) == true && !chassisPreferenceChanged,
+    "A new integration setting must inherit an existing Chassis preference.");
+var configuredFirstPersonBridge = new OptionalPreferenceBridge(
+    () => chassisPreference,
+    value =>
+    {
+        chassisPreference = value;
+        chassisPreferenceChanged = true;
+    },
+    preferenceAlreadyConfigured: true,
+    initialRequestedValue: false);
+configuredFirstPersonBridge.Synchronize(false);
+Check(chassisPreference == false && chassisPreferenceChanged,
+    "An explicitly configured S1CORE setting must update the Chassis preference.");
+chassisPreference = true;
+chassisPreferenceChanged = false;
+configuredFirstPersonBridge.Synchronize(false);
+Check(chassisPreference == true && !chassisPreferenceChanged,
+    "The bridge must not repeatedly override Chassis changes when S1CORE's toggle is unchanged.");
+chassisPreference = false;
+chassisPreferenceChanged = false;
+configuredFirstPersonBridge.Synchronize(true);
+Check(chassisPreference == true && chassisPreferenceChanged,
+    "Changing the S1CORE toggle must update Chassis's preference.");
+bool? delayedChassisPreference = null;
+var delayedFirstPersonBridge = new OptionalPreferenceBridge(
+    () => delayedChassisPreference,
+    value => delayedChassisPreference = value,
+    preferenceAlreadyConfigured: false,
+    initialRequestedValue: false);
+Check(delayedFirstPersonBridge.Synchronize(false) == null,
+    "A missing optional preference must be ignored until its mod is loaded.");
+delayedChassisPreference = true;
+Check(delayedFirstPersonBridge.Synchronize(false) == true,
+    "A late-loaded optional mod preference must initialize the integration setting.");
+Console.WriteLine("Optional preference bridge checks passed.");
+
 var pressedAction = new FakeControllerAction(true, "A");
 var actionReference = new FakeControllerActionReference(pressedAction);
 Check(ControllerCompatibility.WasActionPressedThisFrame(actionReference),
