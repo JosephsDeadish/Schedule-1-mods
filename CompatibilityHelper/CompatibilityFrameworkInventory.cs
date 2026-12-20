@@ -9,7 +9,11 @@ internal static class CompatibilityFrameworkInventory
         ("S1MAPI", "s1mapi"),
         ("Personnel", "personnel"),
         ("SideHustle", "sidehustle"),
-        ("MeshVault", "meshvault")
+        ("MeshVault", "meshvault"),
+        ("Based", "based"),
+        ("Fortify Your Base", "fortifyyourbase"),
+        ("House Builder", "housebuilder"),
+        ("Chassis", "chassis")
     };
 
     internal static IReadOnlyList<string> Format(IEnumerable<(string Name, string Version)> components)

@@ -369,12 +369,13 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void LogOverlappingPatches()
     {
-        var ownersToMelons = MelonBase.RegisteredMelons
-            .Where(melon => melon.HarmonyInstance != null)
-            .GroupBy(melon => melon.HarmonyInstance.Id, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key,
-                group => string.Join(", ", group.Select(melon => $"{melon.Info.Name} {melon.Info.Version}")),
-                StringComparer.Ordinal);
+        var registeredOwners = MelonBase.RegisteredMelons
+            .Select(melon => new HarmonyPatchOwnerAttribution.RegisteredOwner(
+                melon.Info?.Name,
+                melon.Info?.Version,
+                melon.HarmonyInstance?.Id,
+                melon.MelonAssembly?.Assembly))
+            .ToArray();
         int count = 0;
         foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods().ToArray())
         {
@@ -383,24 +384,28 @@ public sealed class CompatibilityHelperMod : MelonMod
                 continue;
 
             LoggerInstance.Msg($"Shared patch target: {method.DeclaringType?.FullName}.{method}");
-            LogPatchOwners("prefix", patches.Prefixes, ownersToMelons);
-            LogPatchOwners("postfix", patches.Postfixes, ownersToMelons);
-            LogPatchOwners("transpiler", patches.Transpilers, ownersToMelons);
-            LogPatchOwners("finalizer", patches.Finalizers, ownersToMelons);
+            LogPatchOwners("prefix", patches.Prefixes, registeredOwners);
+            LogPatchOwners("postfix", patches.Postfixes, registeredOwners);
+            LogPatchOwners("transpiler", patches.Transpilers, registeredOwners);
+            LogPatchOwners("finalizer", patches.Finalizers, registeredOwners);
             count++;
         }
 
         LoggerInstance.Msg($"Harmony scan complete: {count} shared targets. Shared targets are not necessarily conflicts.");
     }
 
-    private void LogPatchOwners(string category, IEnumerable<HarmonyLib.Patch> patches, IReadOnlyDictionary<string, string> ownersToMelons)
+    private void LogPatchOwners(
+        string category,
+        IEnumerable<HarmonyLib.Patch> patches,
+        IReadOnlyCollection<HarmonyPatchOwnerAttribution.RegisteredOwner> registeredOwners)
     {
-        foreach (var group in patches.GroupBy(patch => patch.owner).OrderBy(group => group.Key))
+        foreach (var group in patches
+            .GroupBy(patch => (Owner: patch.owner, Assembly: patch.PatchMethod.DeclaringType?.Assembly))
+            .OrderBy(group => group.Key.Owner, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Assembly?.FullName, StringComparer.Ordinal))
         {
             var names = group.Select(patch => patch.PatchMethod.DeclaringType?.FullName + "." + patch.PatchMethod.Name);
-            string owner = ownersToMelons.TryGetValue(group.Key, out string? melonNames)
-                ? $"{group.Key} (loader Harmony ID: {melonNames})"
-                : group.Key;
+            string owner = HarmonyPatchOwnerAttribution.Format(group.Key.Owner, group.Key.Assembly, registeredOwners);
             LoggerInstance.Msg($"  {category} | {owner}: {string.Join(", ", names)}");
         }
     }

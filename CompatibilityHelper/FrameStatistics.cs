@@ -3,6 +3,7 @@ namespace CompatibilityHelper;
 internal sealed class FrameStatistics
 {
     private readonly double[] recentFrames;
+    private double[]? sortedFrames;
     private int next;
     private int recentCount;
 
@@ -41,7 +42,7 @@ internal sealed class FrameStatistics
         if (recentCount < Math.Ceiling(1d / fraction))
             return null;
 
-        return LowFpsFromSorted(SortedRecentFrames(), fraction);
+        return LowFpsFromSorted(SortedRecentFrames(), recentCount, fraction);
     }
 
     public (double? OnePercent, double? TenthPercent) LowFpsSummary()
@@ -50,23 +51,23 @@ internal sealed class FrameStatistics
             return (null, null);
 
         double[] sorted = SortedRecentFrames();
-        return (LowFpsFromSorted(sorted, 0.01),
-            recentCount >= 1000 ? LowFpsFromSorted(sorted, 0.001) : null);
+        return (LowFpsFromSorted(sorted, recentCount, 0.01),
+            recentCount >= 1000 ? LowFpsFromSorted(sorted, recentCount, 0.001) : null);
     }
 
     private double[] SortedRecentFrames()
     {
-        var sorted = new double[recentCount];
-        Array.Copy(recentFrames, sorted, recentCount);
-        Array.Sort(sorted);
-        return sorted;
+        sortedFrames ??= new double[recentFrames.Length];
+        Array.Copy(recentFrames, sortedFrames, recentCount);
+        Array.Sort(sortedFrames, 0, recentCount);
+        return sortedFrames;
     }
 
-    private static double LowFpsFromSorted(double[] sorted, double fraction)
+    private static double LowFpsFromSorted(double[] sorted, int count, double fraction)
     {
-        int worstCount = Math.Max(1, (int)Math.Ceiling(sorted.Length * fraction));
+        int worstCount = Math.Max(1, (int)Math.Ceiling(count * fraction));
         double sum = 0;
-        for (int i = sorted.Length - worstCount; i < sorted.Length; i++)
+        for (int i = count - worstCount; i < count; i++)
             sum += sorted[i];
         return 1000d * worstCount / sum;
     }

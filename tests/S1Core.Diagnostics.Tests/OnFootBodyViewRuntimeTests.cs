@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using CompatibilityHelper;
 
 internal static class OnFootBodyViewRuntimeTests
@@ -10,7 +11,173 @@ internal static class OnFootBodyViewRuntimeTests
         LateTypeLookup();
         MissingMembersFailClosed();
         LiveCaptureAndMetadata();
+        ReuseAndLiveGates();
+        CollectedCachePreservesOwnerEquality();
+        ReplacementAndHandoff();
         Console.WriteLine("On-foot body view runtime metadata checks passed.");
+    }
+
+    private static void CollectedCachePreservesOwnerEquality()
+    {
+        var avatar = new TypedAvatar();
+        var player = new ScheduleOne.PlayerScripts.Player { Avatar = avatar };
+        ScheduleOne.PlayerScripts.Player.Local = player;
+        ScheduleOne.PlayerScripts.PlayerCamera.Instance = new ScheduleOne.PlayerScripts.PlayerCamera();
+        var controller = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture, _ => { });
+        try
+        {
+            OnFootBodyViewBinding original = OnFootBodyViewRuntime.Capture()!;
+            controller.Tick(true);
+            WeakReference<OnFootBodyViewBinding> cached = CaptureWeakly();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Check(!cached.TryGetTarget(out _), "The transient cached binding should be collectible.");
+
+            OnFootBodyViewBinding recaptured = OnFootBodyViewRuntime.Capture()!;
+            Check(!ReferenceEquals(original.OwnerKey, recaptured.OwnerKey)
+                  && Equals(original.OwnerKey, recaptured.OwnerKey),
+                "A recreated owner key must compare equal by value.");
+            int writes = player.MeshWrites;
+            controller.Tick(true);
+            Check(player.MeshWrites == writes && player.ThirdPersonMeshesVisibleToLocalPlayer
+                  && avatar.Effects.DisableHead && !controller.HasFailed,
+                "Collecting the cache must not trigger restoration or reacquisition.");
+            controller.Tick(false);
+            Check(!player.ThirdPersonMeshesVisibleToLocalPlayer && !avatar.Effects.DisableHead,
+                "The original binding must remain available for restoration.");
+        }
+        finally
+        {
+            ScheduleOne.PlayerScripts.Player.Local = null;
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = null;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<OnFootBodyViewBinding> CaptureWeakly()
+    {
+        OnFootBodyViewBinding binding = OnFootBodyViewRuntime.Capture()!;
+        Check(!binding.CanAcquire, "The active body must prevent reacquisition.");
+        return new WeakReference<OnFootBodyViewBinding>(binding);
+    }
+
+    private static void ReuseAndLiveGates()
+    {
+        var avatar = new TypedAvatar();
+        var player = new ScheduleOne.PlayerScripts.Player { Avatar = avatar };
+        var camera = new ScheduleOne.PlayerScripts.PlayerCamera();
+        ScheduleOne.PlayerScripts.Player.Local = player;
+        ScheduleOne.PlayerScripts.PlayerCamera.Instance = camera;
+        try
+        {
+            OnFootBodyViewBinding initial = OnFootBodyViewRuntime.Capture()!;
+            Check(ReferenceEquals(initial, OnFootBodyViewRuntime.Capture()), "An unchanged capture should reuse its binding.");
+            var gates = new (Action Set, Action Clear, bool Vehicle)[]
+            {
+                (() => player.IsInVehicle = true, () => player.IsInVehicle = false, true),
+                (() => player.CurrentVehicle = new object(), () => player.CurrentVehicle = null, true),
+                (() => player.CurrentVehicleSeat = new object(), () => player.CurrentVehicleSeat = null, true),
+                (() => player.IsSkating = true, () => player.IsSkating = false, false),
+                (() => player.ActiveSkateboard = new object(), () => player.ActiveSkateboard = null, false),
+                (() => player.IsRagdolled = true, () => player.IsRagdolled = false, false),
+                (() => camera.CameraMode = "Other", () => camera.CameraMode = "Default", false),
+                (() => camera.ViewingAvatar = true, () => camera.ViewingAvatar = false, false),
+                (() => camera.FreeCamEnabled = true, () => camera.FreeCamEnabled = false, false),
+                (() => camera.transformOverriden = true, () => camera.transformOverriden = false, false)
+            };
+            foreach (var gate in gates)
+            {
+                OnFootBodyViewBinding before = OnFootBodyViewRuntime.Capture()!;
+                gate.Set();
+                OnFootBodyViewBinding blocked = OnFootBodyViewRuntime.Capture()!;
+                Check(!blocked.Eligible && blocked.VehicleStateActive == gate.Vehicle,
+                    "A changed gate was not reflected in the capture.");
+                Check(before.Eligible && ReferenceEquals(before.OwnerKey, blocked.OwnerKey),
+                    "A gate change must retain the immutable prior snapshot and owner key.");
+                gate.Clear();
+                Check(OnFootBodyViewRuntime.Capture()!.Eligible, "A cleared gate remained cached.");
+            }
+
+            avatar.Effects.DisableHead = true;
+            Check(!OnFootBodyViewRuntime.Capture()!.CanAcquire, "Head state must be read live.");
+            avatar.Effects.DisableHead = false;
+            player.SetThirdPersonMeshesVisibility(true);
+            Check(!OnFootBodyViewRuntime.Capture()!.CanAcquire, "Body state must be read live.");
+            player.SetThirdPersonMeshesVisibility(false);
+            Check(OnFootBodyViewRuntime.Capture()!.CanAcquire, "Cleared visibility must be read live.");
+        }
+        finally
+        {
+            ScheduleOne.PlayerScripts.Player.Local = null;
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = null;
+        }
+    }
+
+    private static void ReplacementAndHandoff()
+    {
+        var firstAvatar = new TypedAvatar();
+        var first = new ScheduleOne.PlayerScripts.Player { Avatar = firstAvatar };
+        var camera = new ScheduleOne.PlayerScripts.PlayerCamera();
+        ScheduleOne.PlayerScripts.Player.Local = first;
+        ScheduleOne.PlayerScripts.PlayerCamera.Instance = camera;
+        var controller = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture, _ => { });
+        try
+        {
+            controller.Tick(true);
+            controller.Tick(true);
+            var secondAvatar = new TypedAvatar();
+            var second = new ScheduleOne.PlayerScripts.Player { Avatar = secondAvatar };
+            ScheduleOne.PlayerScripts.Player.Local = second;
+            controller.Tick(true);
+            Check(!first.ThirdPersonMeshesVisibleToLocalPlayer && !firstAvatar.Effects.DisableHead
+                  && second.ThirdPersonMeshesVisibleToLocalPlayer && secondAvatar.Effects.DisableHead,
+                "A player replacement must restore the original binding before acquiring the replacement.");
+
+            var previousEffects = secondAvatar.Effects;
+            secondAvatar.Effects = new Effects();
+            controller.Tick(true);
+            Check(!second.ThirdPersonMeshesVisibleToLocalPlayer && !previousEffects.DisableHead
+                  && !secondAvatar.Effects.DisableHead,
+                "An effects replacement must restore the original owner before reacquiring.");
+            controller.Tick(true);
+            Check(second.ThirdPersonMeshesVisibleToLocalPlayer && secondAvatar.Effects.DisableHead,
+                "An effects replacement must be acquired on a later eligible capture.");
+
+            var replacementAvatar = new TypedAvatar();
+            second.Avatar = replacementAvatar;
+            controller.Tick(true);
+            Check(!second.ThirdPersonMeshesVisibleToLocalPlayer && !secondAvatar.Effects.DisableHead
+                  && !replacementAvatar.Effects.DisableHead,
+                "An avatar replacement must restore the original owner before reacquiring.");
+            controller.Tick(true);
+            Check(second.ThirdPersonMeshesVisibleToLocalPlayer && replacementAvatar.Effects.DisableHead,
+                "An avatar replacement must be acquired on a later eligible capture.");
+
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = new ScheduleOne.PlayerScripts.PlayerCamera
+                { FreeCamEnabled = true };
+            controller.Tick(true);
+            Check(!second.ThirdPersonMeshesVisibleToLocalPlayer && !replacementAvatar.Effects.DisableHead,
+                "An unsafe replacement camera must restore the original owner.");
+
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = camera;
+            controller.Tick(true);
+            controller.BeforeVehicleEntry(second.GetInstanceID());
+            Check(!second.ThirdPersonMeshesVisibleToLocalPlayer && !replacementAvatar.Effects.DisableHead,
+                "The vehicle handoff must restore the acquired binding.");
+            controller.Tick(true);
+            second.IsInVehicle = true;
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = new ScheduleOne.PlayerScripts.PlayerCamera();
+            controller.Tick(true);
+            Check(controller.HasFailed && second.ThirdPersonMeshesVisibleToLocalPlayer
+                  && replacementAvatar.Effects.DisableHead,
+                "A missed vehicle handoff with a changed camera must relinquish without writes.");
+        }
+        finally
+        {
+            ScheduleOne.PlayerScripts.Player.Local = null;
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = null;
+        }
     }
 
     private static void MissingMembersFailClosed()
@@ -126,7 +293,7 @@ internal static class OnFootBodyViewRuntimeTests
 
     internal class Avatar
     {
-        public Effects Effects { get; } = new();
+        public Effects Effects { get; set; } = new();
         public Il2CppUnityEngine.Transform Transform { get; } = new();
         public int GetInstanceID() => GetHashCode();
     }
@@ -185,7 +352,12 @@ namespace ScheduleOne.PlayerScripts
         public object? ActiveSkateboard { get; set; }
         public bool IsRagdolled { get; set; }
         public bool ThirdPersonMeshesVisibleToLocalPlayer { get; private set; }
-        public void SetThirdPersonMeshesVisibility(bool visible) => ThirdPersonMeshesVisibleToLocalPlayer = visible;
+        public int MeshWrites { get; private set; }
+        public void SetThirdPersonMeshesVisibility(bool visible)
+        {
+            MeshWrites++;
+            ThirdPersonMeshesVisibleToLocalPlayer = visible;
+        }
         public int GetInstanceID() => GetHashCode();
     }
 

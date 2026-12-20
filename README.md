@@ -44,10 +44,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   authors, and loader-created Harmony IDs. The report can help identify
   installed frameworks, but does not check whether they are compatible.
 - A manual inventory of loaded Polyfill, S1API, S1MAPI, Personnel, SideHustle,
-  and MeshVault components. It reports names and available versions from
-  loaded assemblies and registered MelonLoader mods/plugins; absence means
-  only "not detected", not a missing dependency. It neither replaces these
-  frameworks nor validates compatibility or applies fixes.
+  MeshVault, Based, Fortify Your Base, House Builder, and Chassis components.
+  It reports names and available versions from loaded assemblies and registered
+  MelonLoader mods/plugins; absence means only "not detected", not a missing
+  dependency. It neither replaces these frameworks nor validates compatibility
+  or applies fixes.
 - Controller-driven vertical scrolling for the selected phone UI panel when a
   gamepad is connected. D-pad presses step the selected phone list; the left
   stick scrolls it continuously. The setting is on by default and can be
@@ -65,10 +66,15 @@ frame intervals, not their cause; it does not profile mods or prevent spikes.
 This is a diagnostic aid, not an automatic conflict resolver. It cannot repair
 outdated mods, detect every incompatibility (including non-Harmony patches), or
 guarantee improved performance or stable FPS. Where a Harmony ID matches a
-loader-created Harmony instance, the scan includes the associated mod name and
-version. Other Harmony IDs may not map to a registered mod. Use the log
-alongside mod documentation, update mods, and isolate suspected conflicts one
-at a time.
+loader-created Harmony instance, the scan labels the associated mod name and
+version as a **loader Harmony ID** match. It also labels an exact patch-method
+assembly match against registered MelonLoader mod/plugin assemblies separately;
+one assembly may contain multiple registered mods or plugins, so all matches
+are listed. Either kind of attribution can be unavailable, in which case the
+Harmony owner ID remains visible without an inferred owner. These associations
+are evidence for investigation, not proof of responsibility or a conflict, and
+the scan does not change or suppress patches. Use the log alongside mod
+documentation, update mods, and isolate suspected conflicts one at a time.
 
 ### Controller integration API
 

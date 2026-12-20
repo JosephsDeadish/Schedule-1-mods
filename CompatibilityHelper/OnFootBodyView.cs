@@ -330,6 +330,8 @@ internal static class OnFootBodyViewRuntime
     private static readonly ConcurrentDictionary<(Type Type, string Name, bool IsStatic), MemberAccessor> Members = new();
     private static readonly ConcurrentDictionary<(Type Type, string Name, Type? Parameter), MethodInfo> Methods = new();
     private static readonly ConcurrentDictionary<(Type Avatar, Type Transform), ChildrenMethod> ChildrenMethods = new();
+    // Bindings are immutable snapshots; a weak cache neither retargets restoration nor retains old scene objects.
+    private static WeakReference<RuntimeBinding>? lastBinding;
 
     internal static OnFootBodyViewBinding? Capture()
     {
@@ -374,13 +376,35 @@ internal static class OnFootBodyViewRuntime
         int effectsId = GetInstanceId(effects);
         int cameraId = GetInstanceId(camera);
 
-        return new RuntimeBinding(
-            new OwnerKey(playerId, avatarId, effectsId, cameraId),
+        var ownerKey = new OwnerKey(playerId, avatarId, effectsId, cameraId);
+        bool eligible = gates.IsEligible;
+        bool canAcquire = !currentVisibility && !currentHeadDisabled;
+        bool vehicleStateActive = gates.VehicleStateActive;
+        RuntimeBinding? previous = null;
+        if (lastBinding?.TryGetTarget(out previous) == true
+            && previous.MatchesOwner(ownerKey, player, avatar, effects, camera))
+        {
+            if (previous.Eligible == eligible && previous.CanAcquire == canAcquire
+                && previous.VehicleStateActive == vehicleStateActive)
+                return previous;
+        }
+        else
+        {
+            previous = null;
+        }
+
+        var binding = new RuntimeBinding(
+            previous?.OwnerKey ?? (object)ownerKey,
             playerId,
-            gates.IsEligible,
-            !currentVisibility && !currentHeadDisabled,
-            gates.VehicleStateActive,
-            player, avatar, effects, setMeshesVisibility, headDisabled);
+            eligible,
+            canAcquire,
+            vehicleStateActive,
+            player, avatar, effects, camera, setMeshesVisibility, headDisabled);
+        if (lastBinding == null)
+            lastBinding = new WeakReference<RuntimeBinding>(binding);
+        else
+            lastBinding.SetTarget(binding);
+        return binding;
     }
 
     internal static Type FindGameType(params string[] names)
@@ -557,19 +581,29 @@ internal static class OnFootBodyViewRuntime
         private readonly object player;
         private readonly object avatar;
         private readonly object effects;
+        private readonly object camera;
         private readonly MethodInfo setMeshesVisibility;
         private readonly MemberAccessor headDisabled;
 
         internal RuntimeBinding(object ownerKey, int playerKey, bool eligible, bool canAcquire, bool vehicleStateActive,
-            object player, object avatar, object effects, MethodInfo setMeshesVisibility, MemberAccessor headDisabled)
+            object player, object avatar, object effects, object camera,
+            MethodInfo setMeshesVisibility, MemberAccessor headDisabled)
             : base(ownerKey, playerKey, eligible, canAcquire, vehicleStateActive)
         {
             this.player = player;
             this.avatar = avatar;
             this.effects = effects;
+            this.camera = camera;
             this.setMeshesVisibility = setMeshesVisibility;
             this.headDisabled = headDisabled;
         }
+
+        internal bool MatchesOwner(OwnerKey ownerKey, object player, object avatar, object effects, object camera) =>
+            (OwnerKey)OwnerKey == ownerKey
+            && ReferenceEquals(this.player, player)
+            && ReferenceEquals(this.avatar, avatar)
+            && ReferenceEquals(this.effects, effects)
+            && ReferenceEquals(this.camera, camera);
 
         internal override bool GetMeshesVisible() => ReadBool(player, "ThirdPersonMeshesVisibleToLocalPlayer");
         internal override void SetMeshesVisible(bool value) => setMeshesVisibility.Invoke(player, new object[] { value });

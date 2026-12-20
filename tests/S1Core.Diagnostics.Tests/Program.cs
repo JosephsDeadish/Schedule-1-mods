@@ -33,6 +33,7 @@ stats.Add(20, 100);
 Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample requirements failed.");
 Check(stats.LowFpsSummary() == (50d, null), "Combined low FPS sample thresholds failed.");
 Console.WriteLine("Frame statistics checks passed.");
+FrameStatisticsScratchTests.Run();
 
 int targetFrameRate = 60;
 var cap = new FrameRateCapController(() => targetFrameRate, value => targetFrameRate = value);
@@ -354,6 +355,7 @@ ControllerPhoneScrollerMetadataTests.Run();
 ControllerPhoneScrollerAssemblyTests.Run();
 ControllerCompatibilityTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
+HarmonyPatchOwnerAttributionTests.Run();
 OnUpdateProfilerTests.Run();
 OnFootBodyViewChecks.Run();
 OnFootBodyViewRuntimeTests.Run();
