@@ -15,6 +15,10 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   intervals that meet the configured threshold and records average and longest
   frame times. Use **Report** in Settings > Mods to write a summary to the
   MelonLoader log; reporting resets the counters.
+- Optional scene-initialization timing, off by default. It records the elapsed
+  time between MelonLoader's scene-loaded and scene-initialized callbacks.
+  This is not a measurement of process startup, asset loading, or total scene
+  load time.
 - Settings in the game's Mods settings tab via ModSettings, also saved in
   `UserData/MelonPreferences.cfg` under `[CompatibilityHelper]`.
 
@@ -37,9 +41,10 @@ the game's `Mods` folder alongside `ModSettings.dll`, then restart the game.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper. Select **Scan** to log shared Harmony targets. To collect frame
 interval statistics, enable **Monitor frame spikes**, choose a threshold, play
-for a while, then select **Report**. Optionally enable and set the FPS cap. If
-the Mods tab cannot be built, consult the log and edit the preferences file
-directly.
+for a while, then select **Report**. Optionally enable **Log scene init
+intervals** to log callback timings when scenes load. Optionally enable and set
+the FPS cap. If the Mods tab cannot be built, consult the log and edit the
+preferences file directly.
 
 ### Download a test build
 
@@ -73,3 +78,47 @@ At runtime the helper resolves Unity's generated `Application` and `Time` APIs
 from the game installation. If they cannot be found, FPS control or frame
 monitoring is unavailable and a warning is written to the log; the patch scan
 remains available.
+
+## Work still needed
+
+This is an early diagnostic helper, not an all-in-one repair tool. There is no
+safe generic method to rewrite arbitrary mods: their behavior, game versions,
+and Harmony assumptions differ. Automatic patching without a reproduced,
+mod-specific failure can create crashes, corrupt saves, or new conflicts.
+
+To move toward broader, safe compatibility, the next work should be:
+
+1. **Validate in Schedule I:** Check startup, both Mods menus, preference
+   persistence, Harmony scans, scene timing, frame reports, and enabling,
+   changing, and disabling the FPS cap on the supported IL2CPP build.
+2. **Collect reproducible compatibility cases:** Record the game build,
+   MelonLoader version, involved mod versions, relevant log excerpts, and exact
+   steps for each failure. Test suspected conflicts with mods isolated and
+   together; a shared Harmony target alone does not establish a conflict.
+3. **Improve diagnosis:** Map Harmony owner IDs to loaded mod names when the
+   loader exposes a reliable mapping; report patch ordering and metadata, and
+   distinguish evidence from likely conflicts. Add tests for report formatting
+   and settings boundaries.
+4. **Add targeted recovery only:** For each confirmed case, implement a small,
+   opt-in, version-checked adapter with a disable/rollback path and regression
+   test. Never apply broad patches to unknown mods or silently alter saves.
+5. **Measure startup and loading accurately:** The current scene metric covers
+   only the interval between two loader callbacks. Separately measure cold
+   process startup, MelonLoader/mod initialization, save loading, and scene
+   asset loading before attempting optimizations.
+6. **Find actual performance costs:** Add low-overhead, opt-in profiling for
+   main-thread frame percentiles, GC allocations/collections, memory, and
+   expensive patch callbacks where supported. Compare before/after with the
+   same game, save, hardware, and mod set; do not log every frame.
+7. **Test stability and frame pacing:** Exercise long sessions and scene/save
+   transitions with representative mod combinations. Verify the cap alongside
+   VSync, display refresh rates, and other frame-rate mods; do not claim a
+   universal FPS target or lag-free guarantee.
+8. **Expand supported environments and releases:** Decide whether Mono is in
+   scope, test each backend and game/loader version independently, and add
+   validated package metadata for in-game mod managers after compatibility
+   requirements are known.
+
+Until those steps are completed, diagnostics and the optional FPS cap can help
+investigate problems but cannot promise faster startup, fix arbitrary broken
+mods, prevent frame spikes, or guarantee stability.

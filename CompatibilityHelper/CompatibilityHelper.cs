@@ -13,6 +13,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
+    private MelonPreferences_Entry<bool>? monitorSceneInitialization;
     private bool capApplied;
     private int previousCap;
     private int appliedCap;
@@ -25,6 +26,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     private float maxFrameTimeMs;
     private bool wasMonitoring;
     private int sampledThreshold;
+    private long sceneLoadedAt;
+    private int pendingSceneIndex;
+    private string? pendingSceneName;
 
     public override void OnInitializeMelon()
     {
@@ -33,6 +37,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         frameRate = preferences.CreateEntry("FrameRateCap", 60);
         monitorFrameSpikes = preferences.CreateEntry("MonitorFrameSpikes", false);
         frameSpikeThreshold = preferences.CreateEntry("FrameSpikeThresholdMs", 100);
+        monitorSceneInitialization = preferences.CreateEntry("MonitorSceneInitialization", false);
 
         try
         {
@@ -56,6 +61,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Settings.slider(ModName, "FPS cap", frameRate, 30, 240);
         Settings.toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         Settings.slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
+        Settings.toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         Settings.button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
         Settings.button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
     }
@@ -119,6 +125,33 @@ public sealed class CompatibilityHelperMod : MelonMod
     }
 
     public override void OnDeinitializeMelon() => RestoreCap();
+
+    public override void OnSceneWasLoaded(int buildIndex, string sceneName)
+    {
+        if (monitorSceneInitialization?.Value != true)
+        {
+            pendingSceneName = null;
+            return;
+        }
+
+        pendingSceneIndex = buildIndex;
+        pendingSceneName = sceneName;
+        sceneLoadedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    public override void OnSceneWasInitialized(int buildIndex, string sceneName)
+    {
+        if (monitorSceneInitialization?.Value != true
+            || pendingSceneName == null
+            || pendingSceneIndex != buildIndex
+            || !string.Equals(pendingSceneName, sceneName, StringComparison.Ordinal))
+            return;
+
+        double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - sceneLoadedAt)
+            * 1000d / System.Diagnostics.Stopwatch.Frequency;
+        LoggerInstance.Msg($"Scene initialization interval: {sceneName} (build {buildIndex}), {elapsedMs:F1} ms between MelonLoader scene-loaded and scene-initialized callbacks.");
+        pendingSceneName = null;
+    }
 
     private void RestoreCap()
     {
