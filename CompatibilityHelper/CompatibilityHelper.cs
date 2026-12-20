@@ -59,7 +59,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Action<string>? onFootHandoffLogger;
     private CooperativeWorkExecutor? harmonyScan;
     private CooperativeWorkExecutor? controllerPatternScan;
-    private readonly List<ControllerInputFinding> controllerInputFindings = new();
+    private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
 
     public override void OnInitializeMelon()
@@ -554,7 +554,12 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
 
         const int maximumLoggedFindings = 500;
-        foreach (ControllerInputFinding finding in controllerInputFindings.Take(maximumLoggedFindings))
+        foreach (ControllerInputFinding finding in controllerInputFindings
+            .OrderBy(finding => finding.Owner, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(finding => finding.TypeName, StringComparer.Ordinal)
+            .ThenBy(finding => finding.MethodName, StringComparer.Ordinal)
+            .ThenBy(finding => finding.Pattern, StringComparer.Ordinal)
+            .Take(maximumLoggedFindings))
             LoggerInstance.Msg($"Controller pattern | mod: {finding.Owner} | {finding.Pattern} | {finding.TypeName}.{finding.MethodName}");
         if (controllerInputFindings.Count > maximumLoggedFindings)
             LoggerInstance.Msg($"Controller input inventory output limited to the first {maximumLoggedFindings} findings of {controllerInputFindings.Count} total.");

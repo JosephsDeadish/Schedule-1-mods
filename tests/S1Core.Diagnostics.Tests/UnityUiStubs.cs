@@ -78,6 +78,17 @@ namespace Il2CppInterop.Runtime
 
 namespace UnityEngine.UI
 {
+    public class Selectable
+    {
+        public int navigation { get; set; }
+    }
+
+    public sealed class Button : Selectable
+    {
+        public ButtonClickedEvent onClick { get; } = new();
+        public sealed class ButtonClickedEvent { }
+    }
+
     public sealed class ScrollRect
     {
         private float position = 0.5f;
@@ -101,6 +112,8 @@ namespace UnityEngine.UI
 
 namespace UnityEngine.EventSystems
 {
+    public sealed class EventTrigger { }
+
     public interface IPointerClickHandler { }
     public interface IDragHandler { }
     public interface IScrollHandler { }

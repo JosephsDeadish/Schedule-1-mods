@@ -21,6 +21,16 @@ public class Gamepad
     public FakeStick rightStick { get; set; } = new();
 }
 
+public sealed class Keyboard
+{
+    public static Keyboard? current { get; set; }
+}
+
+public sealed class Mouse
+{
+    public static Mouse? current { get; set; }
+}
+
 public class FakeDpad
 {
     public FakeButton up { get; set; } = new();

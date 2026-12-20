@@ -15,12 +15,31 @@ internal static class ControllerInputPatternScannerTests
         Check(ControllerInputPatternScanner.ClassifyMember(typeof(UnityEngine.Input).GetProperty(
                 nameof(UnityEngine.Input.mouseScrollDelta))!.GetMethod!) == "Legacy Unity keyboard/mouse input",
             "The scanner must recognize legacy scroll input accessors.");
+        MethodInfo mouseScrollAccessor = typeof(UnityEngine.Input).GetProperty(
+            nameof(UnityEngine.Input.mouseScrollDelta))!.GetMethod!;
+        Check(ControllerInputPatternScanner.ClassifyMember(mouseScrollAccessor) == "Legacy Unity keyboard/mouse input",
+            "The scanner must recognize the legacy mouse-wheel accessor.");
+        Check(ControllerInputPatternScanner.ClassifyMember(typeof(UnityEngine.InputSystem.Keyboard)
+                .GetProperty(nameof(UnityEngine.InputSystem.Keyboard.current))!.GetMethod!)
+                == "Unity Input System device access"
+            && ControllerInputPatternScanner.ClassifyMember(typeof(UnityEngine.InputSystem.Mouse)
+                .GetProperty(nameof(UnityEngine.InputSystem.Mouse.current))!.GetMethod!)
+                == "Unity Input System device access",
+            "The scanner must recognize Keyboard.current and Mouse.current.");
         Check(ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.InputSystem.InputAction))
             == "Unity Input System action",
             "The scanner must recognize existing Input System actions.");
         Check(ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.InputSystem.InputActionMap))
             == "Unity Input System action",
             "The scanner must recognize InputActionMap metadata.");
+        Check(ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.EventSystems.EventTrigger))
+                == "uGUI EventTrigger"
+            && ControllerInputPatternScanner.ClassifyTypeReference(typeof(UnityEngine.UI.Button))
+                == "uGUI Button event"
+            && ControllerInputPatternScanner.ClassifyMember(typeof(UnityEngine.UI.Selectable)
+                .GetProperty(nameof(UnityEngine.UI.Selectable.navigation))!.GetMethod!)
+                == "uGUI selectable navigation",
+            "The scanner must recognize EventTrigger, Button.onClick and Selectable.navigation.");
 
         object?[] inventory = ControllerInputPatternScanner.Scan(new[]
         {
@@ -49,5 +68,11 @@ internal static class ControllerInputPatternScannerTests
 internal sealed class KeyboardOnlyModFixture : UnityEngine.EventSystems.IPointerClickHandler
 {
     public static bool Update(UnityEngine.KeyCode key)
-        => UnityEngine.Input.GetKeyDown(key);
+        => UnityEngine.Input.GetKey(key)
+            || UnityEngine.Input.GetKeyDown(key)
+            || UnityEngine.Input.GetKeyUp(key)
+            || UnityEngine.Input.GetAxis("Horizontal") != 0
+            || UnityEngine.Input.GetButton("Fire")
+            || UnityEngine.Input.GetMouseButton(0)
+            || UnityEngine.Input.mouseScrollDelta != 0;
 }
