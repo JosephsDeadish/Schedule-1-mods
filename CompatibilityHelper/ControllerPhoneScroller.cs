@@ -11,7 +11,7 @@ internal sealed class ControllerPhoneScroller
         FindType("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
     private readonly Lazy<Type?> scrollRectType = new(() =>
         FindType("UnityEngine.UI.ScrollRect", "UnityEngine.UI"));
-    private readonly Lazy<MethodInfo?> findScrollRects = new(FindObjectSearchMethod);
+    private readonly Lazy<MethodInfo?> findScrollRects;
     private readonly Lazy<Type?> eventSystemType = new(() =>
         FindType("UnityEngine.EventSystems.EventSystem", "UnityEngine.UI"));
     private float rescanTimer;
@@ -20,9 +20,11 @@ internal sealed class ControllerPhoneScroller
     private bool hasScanned;
     private bool warned;
 
-    internal ControllerPhoneScroller(Action<string> warningLogger)
+    internal ControllerPhoneScroller(Action<string> warningLogger, Type? objectSearchType = null)
     {
         this.warningLogger = warningLogger;
+        findScrollRects = new(() => FindObjectSearchMethod(
+            objectSearchType ?? FindType("UnityEngine.Object", "UnityEngine.CoreModule")));
     }
 
     internal void Tick(bool enabled, float deltaTime)
@@ -201,20 +203,39 @@ internal sealed class ControllerPhoneScroller
         return genericMethod?.MakeGenericMethod(componentType).Invoke(transform, null);
     }
 
-    private static MethodInfo? FindObjectSearchMethod()
+    internal static MethodInfo? FindObjectSearchMethod(Type? unityObject)
     {
-        Type? unityObject = FindType("UnityEngine.Object", "UnityEngine.CoreModule");
-        return unityObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .FirstOrDefault(method => method.Name == "FindObjectsOfType"
-                && method.GetParameters().Length is 1 or 2
-                && method.GetParameters()[0].ParameterType == typeof(Type)
-                && (method.GetParameters().Length == 1 || method.GetParameters()[1].ParameterType == typeof(bool)));
+        MethodInfo[] methods = unityObject?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            ?? Array.Empty<MethodInfo>();
+        bool IsSearchMethod(MethodInfo method)
+        {
+            ParameterInfo[] parameters = method.GetParameters();
+            return method.Name == "FindObjectsOfType" && !method.ContainsGenericParameters
+                && parameters.Length is 1 or 2
+                && (parameters.Length == 1 || parameters[1].ParameterType == typeof(bool));
+        }
+
+        return methods.FirstOrDefault(method => IsSearchMethod(method)
+                && method.GetParameters()[0].ParameterType == typeof(Type))
+            ?? methods.FirstOrDefault(method => IsSearchMethod(method)
+                && method.GetParameters()[0].ParameterType.FullName == "Il2CppSystem.Type");
     }
 
     private static object?[] BuildFindObjectsArguments(MethodInfo method, Type componentType)
-        => method.GetParameters().Length == 1
-            ? new object?[] { componentType }
-            : new object?[] { componentType, true };
+    {
+        ParameterInfo[] parameters = method.GetParameters();
+        object? argument = componentType;
+        if (parameters[0].ParameterType != typeof(Type))
+        {
+            Type? il2CppType = FindType("Il2CppInterop.Runtime.Il2CppType", "Il2CppInterop.Runtime");
+            MethodInfo? convert = il2CppType?.GetMethod("From", BindingFlags.Public | BindingFlags.Static,
+                null, new[] { typeof(Type) }, null);
+            argument = convert?.Invoke(null, new object[] { componentType });
+            if (argument == null || !parameters[0].ParameterType.IsInstanceOfType(argument))
+                throw new InvalidOperationException("Unity scroll rect type conversion failed.");
+        }
+        return parameters.Length == 1 ? new[] { argument } : new[] { argument, false };
+    }
 
     private static IEnumerable<object> Enumerate(object? items)
     {

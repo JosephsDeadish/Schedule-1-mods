@@ -21,7 +21,7 @@ internal static class VehicleAwakeDiagnosticFormatting
         object? owner = ReadProperty(instance, "gameObject");
         string description = objectName == null ? typeName : $"{typeName} ('{objectName}')";
         string components = ReadComponentTypes(owner);
-        return $"{description}; attached components: {components}";
+        return $"{description}; attached components: {components}; selected references: {VehicleAwakeReferences.Describe(instance)}";
     }
 
     private static string ReadComponentTypes(object? gameObject)

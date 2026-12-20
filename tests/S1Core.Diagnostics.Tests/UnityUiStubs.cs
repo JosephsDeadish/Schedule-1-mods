@@ -9,10 +9,12 @@ namespace UnityEngine
         public static object[] Objects { get; set; } = Array.Empty<object>();
         public static int SearchCount { get; set; }
         public static bool ThrowOnSearch { get; set; }
+        public static bool? IncludeInactive { get; set; }
 
         public static object[] FindObjectsOfType(Type type, bool includeInactive)
         {
             SearchCount++;
+            IncludeInactive = includeInactive;
             if (ThrowOnSearch)
                 throw new InvalidOperationException("Search failed.");
             return Objects;

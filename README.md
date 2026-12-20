@@ -77,8 +77,9 @@ on an active phone
 element; it will not guess if multiple phone lists are active and none is
 selected.
 Horizontal-only controller input does not trigger a phone-list search, and
-the selected phone list is used without searching all UI objects. Cached
-fallback lists expire while idle and are refreshed on the next scroll input.
+the selected phone list is used without searching all UI objects. Fallback
+searches request active objects only. Cached fallback lists expire while idle
+and are refreshed on the next scroll input.
 If phone scrolling encounters an exception, retries are delayed with a bounded
 backoff; disabling and re-enabling the setting retries immediately.
 
@@ -123,6 +124,10 @@ restarting. This opt-in Harmony finalizer logs the first failing vehicle's
 instance name and attached component types if Harmony observes the exception,
 and preserves it unchanged; it does not repair or suppress the failure. If the
 game method cannot be patched, S1CORE logs that the diagnostic was unavailable.
+The diagnostic also reports whether selected vehicle references are null or
+present (and array lengths where available). A missing or null reference is
+only a clue: availability and initialization vary by game version, and a
+present Unity wrapper may still refer to a destroyed object.
 S1CORE does not yet provide an on-foot first-person body view. The previous
 `StartVehiclesInFirstPerson` Chassis integration has been removed. If it
 changed your Chassis setting, adjust `[Chassis] StartInFirstPerson` separately.
@@ -203,6 +208,13 @@ help investigate prefab prerequisites but does not identify the null member. Pol
 present and reports other repairs; S1CORE does not replace it or treat it as a
 requirement. Investigate other patch failures independently with specific
 versions and minimal reproductions before applying fixes.
+
+The newer issue #2 log reports `supercar(Clone)` again during Rain asset
+re-registration and includes its attached components. The same game
+`Awake` stack still does not identify the null reference. It reports 50 FPS
+requested by S1CORE, but does not establish the frame rate actually achieved.
+Other mods report long frames and a 40 ms callback coinciding with garbage
+collection; those observations do not prove the cause of the reported spikes.
 
 An earlier issue #2 log reached the `Menu` scene but reported that S1CORE
 could not load ModSettings 0.3.1, followed by 7,049 repeated S1CORE

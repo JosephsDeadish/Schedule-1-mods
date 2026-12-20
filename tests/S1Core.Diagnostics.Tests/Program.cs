@@ -173,8 +173,9 @@ Check(scrollRect.Writes == 1 && UnityEngine.Object.SearchCount == 0,
     "A selected phone list must scroll without a global search.");
 UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = null;
 scroller.Tick(true, 0.016f);
-Check(scrollRect.Writes == 2 && UnityEngine.Object.SearchCount == 1,
-    "An unselected phone list must use a fallback search.");
+Check(scrollRect.Writes == 2 && UnityEngine.Object.SearchCount == 1
+    && UnityEngine.Object.IncludeInactive == false,
+    "An unselected phone list must use an active-only fallback search.");
 scroller.Tick(true, 0.016f);
 Check(scrollRect.Writes == 3 && UnityEngine.Object.SearchCount == 1,
     "The fallback search must be cached while scrolling.");
@@ -236,6 +237,32 @@ retryScroller.Tick(false, 0.016f);
 retryScroller.Tick(true, 0.016f);
 Check(replacementScrollRect.Writes == writesBeforeRecovery + 1 && scrollerWarnings == 1,
     "Toggling the setting must immediately retry without repeating the warning.");
+
+UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = null;
+var il2CppScrollRect = new UnityEngine.UI.ScrollRect();
+FakeIl2CppOnlySearch.Objects = new object[] { il2CppScrollRect };
+FakeIl2CppOnlySearch.SearchCount = 0;
+var il2CppWarnings = new List<string>();
+var il2CppScroller = new ControllerPhoneScroller(il2CppWarnings.Add, typeof(FakeIl2CppOnlySearch));
+Il2CppInterop.Runtime.Il2CppType.ReturnNull = true;
+il2CppScroller.Tick(true, 0.1f);
+Check(FakeIl2CppOnlySearch.SearchCount == 0 && il2CppWarnings.Count == 1,
+    "An unsuccessful IL2CPP type conversion must warn without invoking the search.");
+Il2CppInterop.Runtime.Il2CppType.ReturnNull = false;
+for (int i = 0; i < 6; i++)
+    il2CppScroller.Tick(true, 0.1f);
+Check(FakeIl2CppOnlySearch.SearchCount == 1 && il2CppScrollRect.Writes > 0
+    && FakeIl2CppOnlySearch.ReceivedType == typeof(UnityEngine.UI.ScrollRect)
+    && !FakeIl2CppOnlySearch.IncludeInactive && il2CppWarnings.Count == 1,
+    "IL2CPP-only fallback searches must convert the scroll rect type and recover after conversion fails.");
+Check(ControllerPhoneScroller.FindObjectSearchMethod(typeof(FakeBothSearchOverloads))!
+        .GetParameters()[0].ParameterType == typeof(Type),
+    "Managed type overloads must take precedence over IL2CPP overloads.");
+var singleArgumentScroller = new ControllerPhoneScroller(
+    message => throw new InvalidOperationException(message), typeof(FakeIl2CppSingleArgumentSearch));
+singleArgumentScroller.Tick(true, 0.1f);
+Check(FakeIl2CppSingleArgumentSearch.ReceivedType == typeof(UnityEngine.UI.ScrollRect),
+    "IL2CPP searches without an include-inactive parameter must be supported.");
 UnityEngine.Object.ThrowOnSearch = false;
 UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;
@@ -258,34 +285,77 @@ Console.WriteLine("Optional settings UI binding checks passed.");
 
 Check(VehicleAwakeDiagnosticFormatting.Describe(null) == "(unknown instance)",
     "Missing vehicle instances must produce a safe diagnostic label.");
+const string noSelectedReferences = "; selected references: Seats=unavailable, boundingBox=unavailable, driveWheels=unavailable, steerWheels=unavailable";
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeVehicleComponent())
-    == "FakeVehicleComponent ('RainVehicle(Clone)'); attached components: FakeVehicleComponentMarker, FakeVehicleCollider",
+    == "FakeVehicleComponent ('RainVehicle(Clone)'); attached components: FakeVehicleComponentMarker, FakeVehicleCollider" + noSelectedReferences,
     "Vehicle diagnostics must capture the game-object name and attached component types.");
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeGenericVehicle())
-    == "FakeGenericVehicle; attached components: FakeVehicleComponentMarker",
+    == "FakeGenericVehicle; attached components: FakeVehicleComponentMarker" + noSelectedReferences,
     "Generic component enumeration must use UnityEngine.Component.");
 var il2CppVehicle = new FakeIl2CppVehicle();
 Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
-    == "FakeIl2CppVehicle; attached components: FakeVehicleCollider"
+    == "FakeIl2CppVehicle; attached components: FakeVehicleCollider" + noSelectedReferences
     && il2CppVehicle.gameObject.ReceivedType == typeof(UnityEngine.Component),
     "IL2CPP enumeration must convert and pass the Unity component type.");
 Il2CppInterop.Runtime.Il2CppType.ReturnNull = true;
 Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
-    == "FakeIl2CppVehicle; attached components: (unavailable: Unity component type conversion failed)",
+    == "FakeIl2CppVehicle; attached components: (unavailable: Unity component type conversion failed)" + noSelectedReferences,
     "An unavailable IL2CPP conversion must be reported.");
 Il2CppInterop.Runtime.Il2CppType.ReturnNull = false;
 Il2CppInterop.Runtime.Il2CppType.ThrowOnConvert = true;
 Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
-    == "FakeIl2CppVehicle; attached components: (unavailable: InvalidOperationException)",
+    == "FakeIl2CppVehicle; attached components: (unavailable: InvalidOperationException)" + noSelectedReferences,
     "A failing IL2CPP conversion must be reported without propagating.");
 Il2CppInterop.Runtime.Il2CppType.ThrowOnConvert = false;
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeMissingApiVehicle())
-    == "FakeMissingApiVehicle; attached components: (unavailable: component enumeration API not found)",
+    == "FakeMissingApiVehicle; attached components: (unavailable: component enumeration API not found)" + noSelectedReferences,
     "Missing component enumeration methods must be reported.");
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeNativeTypeVehicle())
-    == "FakeNativeTypeVehicle; attached components: Game.NativeVehicle, FakeBrokenNativeTypeComponent",
+    == "FakeNativeTypeVehicle; attached components: Game.NativeVehicle, FakeBrokenNativeTypeComponent" + noSelectedReferences,
     "Diagnostics must prefer native component type names and fall back when native lookup fails.");
+Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeVehicleReferences())
+    == "FakeVehicleReferences; attached components: (unavailable: no game object); selected references: Seats=null, boundingBox=present, driveWheels=present(length 2), steerWheels=unavailable",
+    "Vehicle references must distinguish null, present, array length, and throwing members.");
 Console.WriteLine("Vehicle Awake diagnostic formatting checks passed.");
+
+static class FakeIl2CppOnlySearch
+{
+    public static object[] Objects { get; set; } = Array.Empty<object>();
+    public static int SearchCount { get; set; }
+    public static Type? ReceivedType { get; private set; }
+    public static bool IncludeInactive { get; private set; }
+    public static object[] FindObjectsOfType(Il2CppSystem.Type type, bool includeInactive)
+    {
+        SearchCount++;
+        ReceivedType = type.ManagedType;
+        IncludeInactive = includeInactive;
+        return Objects;
+    }
+}
+
+static class FakeIl2CppSingleArgumentSearch
+{
+    public static Type? ReceivedType { get; private set; }
+    public static object[] FindObjectsOfType(Il2CppSystem.Type type)
+    {
+        ReceivedType = type.ManagedType;
+        return Array.Empty<object>();
+    }
+}
+
+static class FakeBothSearchOverloads
+{
+    public static object[] FindObjectsOfType(Il2CppSystem.Type type) => Array.Empty<object>();
+    public static object[] FindObjectsOfType(Type type) => Array.Empty<object>();
+}
+
+sealed class FakeVehicleReferences
+{
+    public object? Seats => null;
+    public object boundingBox = new();
+    public object[] driveWheels = new object[2];
+    public object steerWheels => throw new InvalidOperationException();
+}
 
 sealed class FakeControllerActionReference(FakeControllerAction action)
 {
