@@ -65,7 +65,13 @@ public sealed class CompatibilityHelperMod : MelonMod
             getFrameRate = (Func<int>)targetFrameRate.GetMethod!.CreateDelegate(typeof(Func<int>));
             setFrameRate = (Action<int>)targetFrameRate.SetMethod!.CreateDelegate(typeof(Action<int>));
             frameRateCap = new FrameRateCapController(getFrameRate, setFrameRate);
-
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"Unity frame-rate cap unavailable: {ex.Message}");
+        }
+        try
+        {
             var time = Type.GetType("UnityEngine.Time, UnityEngine.CoreModule", throwOnError: true)!;
             var unscaledDeltaTime = time.GetProperty("unscaledDeltaTime")
                 ?? throw new MissingMemberException(time.FullName, "unscaledDeltaTime");
@@ -73,7 +79,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         catch (Exception ex)
         {
-            LoggerInstance.Warning($"Unity frame-rate cap and frame timing unavailable: {ex.Message}");
+            LoggerInstance.Warning($"Unity frame timing unavailable: {ex.Message}");
         }
 
         try
@@ -362,8 +368,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         double averageMs = frameStatistics.TotalMilliseconds / frameStatistics.Count;
         double averageFps = averageMs > 0 ? 1000d / averageMs : 0d;
         LoggerInstance.Msg($"Performance summary: {frameStatistics.Count} frames, {frameStatistics.Spikes} at or above {sampledThreshold} ms, average {averageMs:F1} ms ({averageFps:F1} FPS), longest {frameStatistics.MaxMilliseconds:F1} ms.");
-        double? lowOne = frameStatistics.LowFps(0.01);
-        double? lowTenth = frameStatistics.LowFps(0.001);
+        var (lowOne, lowTenth) = frameStatistics.LowFpsSummary();
         LoggerInstance.Msg($"Recent frame window: {frameStatistics.RecentCount} frames; 1% low FPS: {FormatLow(lowOne)}; 0.1% low FPS: {FormatLow(lowTenth)}.");
         LoggerInstance.Msg($"Managed GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings.");
         ResetPerformanceSummary();

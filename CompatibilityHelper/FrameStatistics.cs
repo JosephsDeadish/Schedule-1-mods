@@ -41,10 +41,30 @@ internal sealed class FrameStatistics
         if (recentCount < Math.Ceiling(1d / fraction))
             return null;
 
-        double[] sorted = new double[recentCount];
+        return LowFpsFromSorted(SortedRecentFrames(), fraction);
+    }
+
+    public (double? OnePercent, double? TenthPercent) LowFpsSummary()
+    {
+        if (recentCount < 100)
+            return (null, null);
+
+        double[] sorted = SortedRecentFrames();
+        return (LowFpsFromSorted(sorted, 0.01),
+            recentCount >= 1000 ? LowFpsFromSorted(sorted, 0.001) : null);
+    }
+
+    private double[] SortedRecentFrames()
+    {
+        var sorted = new double[recentCount];
         Array.Copy(recentFrames, sorted, recentCount);
         Array.Sort(sorted);
-        int worstCount = Math.Max(1, (int)Math.Ceiling(recentCount * fraction));
+        return sorted;
+    }
+
+    private static double LowFpsFromSorted(double[] sorted, double fraction)
+    {
+        int worstCount = Math.Max(1, (int)Math.Ceiling(sorted.Length * fraction));
         double sum = 0;
         for (int i = sorted.Length - worstCount; i < sorted.Length; i++)
             sum += sorted[i];

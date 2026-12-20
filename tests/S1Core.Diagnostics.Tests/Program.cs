@@ -19,6 +19,9 @@ Check(stats.Count == 1000 && stats.Spikes == 1, "Threshold counting failed.");
 Check(stats.TotalMilliseconds == 10090 && stats.MaxMilliseconds == 100, "Frame aggregation failed.");
 Check(Math.Abs(stats.LowFps(0.001)!.Value - 10) < 0.0001, "0.1% low calculation failed.");
 Check(Math.Abs(stats.LowFps(0.01)!.Value - (10000d / 190)) < 0.0001, "1% low calculation failed.");
+var lows = stats.LowFpsSummary();
+Check(lows.OnePercent == stats.LowFps(0.01) && lows.TenthPercent == stats.LowFps(0.001),
+    "Combined low FPS calculations must match the individual calculations.");
 stats.Add(20, 100);
 Check(stats.Count == 1001 && stats.RecentCount == 1000, "Recent samples must be bounded.");
 stats.Reset();
@@ -28,6 +31,7 @@ for (int i = 0; i < 99; i++)
 Check(stats.LowFps(0.01) == null && stats.LowFps(0.001) == null, "Insufficient samples must not produce a low FPS.");
 stats.Add(20, 100);
 Check(stats.LowFps(0.01) == 50 && stats.LowFps(0.001) == null, "Minimum sample requirements failed.");
+Check(stats.LowFpsSummary() == (50d, null), "Combined low FPS sample thresholds failed.");
 Console.WriteLine("Frame statistics checks passed.");
 
 int targetFrameRate = 60;
