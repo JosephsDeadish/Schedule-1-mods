@@ -24,24 +24,41 @@ suspected conflicts one at a time.
 
 Install MelonLoader 0.7.3 and
 [ModSettings](https://thunderstore.io/c/schedule-i/p/holyfurries/ModSettings/)
-0.3.0 or later for IL2CPP. Install the built `CompatibilityHelper.dll` into
+0.3.1 or later for IL2CPP. Install the built `CompatibilityHelper.dll` into
 the game's `Mods` folder alongside `ModSettings.dll`, then restart the game.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper. Select **Scan** to log shared Harmony targets; optionally enable and set
 the FPS cap. If the Mods tab cannot be built, consult the log and edit the
 preferences file directly.
 
+### Download a test build
+
+Each push, pull request update, or manual run builds a test DLL. Open this
+repository's **Actions** tab, choose **Test build**, and select the successful
+run for the commit you want to test. Download the
+**CompatibilityHelper-test-build** artifact at the bottom of the run page.
+Extract it and copy `Mods/CompatibilityHelper.dll` to the game's `Mods` folder.
+Install MelonLoader and ModSettings separately as described above; they are not
+included in the artifact. GitHub artifacts expire after 30 days; rerun the
+workflow to create a fresh one. Test builds are not automatically approved
+releases, and GitHub Actions must be enabled for the repository.
+
 ### Build
 
-Requires a .NET SDK that can target .NET 6, an initialized Schedule I IL2CPP
-installation with MelonLoader, and `ModSettings.dll`. Launch the game once with
-MelonLoader to generate its IL2CPP assemblies. Then run:
+Requires a .NET SDK that can target .NET 6, the `net6` directory from
+[MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3),
+and [ModSettings 0.3.1](https://github.com/holyfurries/mod-settings/releases/tag/v0.3.1).
+Game assemblies are not needed to compile. With both dependencies extracted,
+run:
 
 ```sh
 dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
-  -p:MelonLoaderDir="/path/to/Schedule I/MelonLoader" \
-  -p:ModSettingsPath="/path/to/Schedule I/Mods/ModSettings.dll"
+  -p:MelonLoaderDir="/path/to/MelonLoader" \
+  -p:ModSettingsPath="/path/to/ModSettings.dll"
 ```
 
 The output is `CompatibilityHelper/bin/Release/net6.0/CompatibilityHelper.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.
+At runtime the FPS cap resolves Unity's generated `Application` API from the
+game installation. If that API cannot be found, the cap is unavailable and a
+warning is written to the log; the patch scan remains available.
