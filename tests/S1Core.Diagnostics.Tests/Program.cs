@@ -50,3 +50,11 @@ bool optionalFeatureAvailable = OptionalFeature.TryRun(
 Check(!optionalFeatureAvailable && failureReported,
     "Unavailable optional features must report the failure without propagating it.");
 Console.WriteLine("Optional feature isolation checks passed.");
+
+Check(PreferenceMigration.GetInitialValue<bool>(true, false),
+    "Existing preference values must be retained during category migration.");
+Check(!PreferenceMigration.GetInitialValue<bool>(false, true),
+    "Explicitly disabled legacy preferences must remain disabled during migration.");
+Check(PreferenceMigration.GetInitialValue<int>(null, 60) == 60,
+    "New preferences must use their configured defaults.");
+Console.WriteLine("Preference migration checks passed.");

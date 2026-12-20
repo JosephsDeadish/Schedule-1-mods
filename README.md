@@ -34,8 +34,9 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - A manual report of registered MelonLoader mods and plugins, their versions,
   authors, and loader-created Harmony IDs. The report can help identify
   installed frameworks, but does not check whether they are compatible.
-- Settings in the game's Mods settings tab via ModSettings, also saved in
-  `UserData/MelonPreferences.cfg` under `[CompatibilityHelper]`.
+- Settings are stored through MelonPreferences in
+  `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
+  appear in ModSettings and Mod Manager & Phone App.
 
 The Harmony scan lists patch owners and their prefix, postfix, transpiler, and
 finalizer methods for shared targets. This makes overlaps easier to investigate,
@@ -54,11 +55,16 @@ at a time.
 Install MelonLoader 0.7.3 for IL2CPP. Install the built `S1CORE.dll` into
 the game's `Mods` folder, then restart the game. Install
 [ModSettings](https://thunderstore.io/c/schedule-i/p/holyfurries/ModSettings/)
-0.3.1 or later alongside it to enable the in-game controls. Without ModSettings,
-S1CORE's diagnostics still run, but its settings menu is unavailable.
+0.3.1 or later alongside it to enable the ModSettings controls. Mod Manager &
+Phone App is also supported as an optional settings interface; its Config and
+Phone Settings screens discover S1CORE's MelonPreferences category
+automatically. Preference changes are read by S1CORE during updates, so the
+FPS cap and monitoring options do not require a separate manager API reference.
+Without either settings UI, S1CORE diagnostics still run and preferences can be
+edited in `UserData/MelonPreferences.cfg`.
 When upgrading from Compatibility Helper, remove the old
-`CompatibilityHelper.dll` first; do not install both. Existing preferences are
-retained in the `[CompatibilityHelper]` category.
+`CompatibilityHelper.dll` first; do not install both. Existing values in the
+`[CompatibilityHelper]` preference category are migrated to `[S1CORE]`.
 Open Settings > Mods in the main menu or pause menu and find Compatibility
 Helper under its new name, **S1CORE**. Select **Scan** to log shared Harmony
 targets or duplicate registrations, **Snapshot** to log Harmony targets,
@@ -80,17 +86,19 @@ run for the commit you want to test. Download the
 **S1CORE-test-build** artifact at the bottom of the run page.
 Extract it and copy `Mods/S1CORE.dll` to the game's `Mods` folder.
 Install MelonLoader separately. ModSettings is optional at runtime and is not
-included in the artifact. GitHub artifacts expire after 30 days; rerun the
-workflow to create a fresh one. Test builds are not automatically approved
-releases, and GitHub Actions must be enabled for the repository.
+included in the artifact. Mod Manager & Phone App is optional and is not
+included either. GitHub artifacts expire after 30 days; rerun the workflow to
+create a fresh one. Test builds are not automatically approved releases, and
+GitHub Actions must be enabled for the repository.
 
 ### Build
 
 Requires a .NET SDK that can target .NET 6, the `net6` directory from
 [MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3),
-and [ModSettings 0.3.1](https://github.com/holyfurries/mod-settings/releases/tag/v0.3.1).
-Game assemblies are not needed to compile. With both dependencies extracted,
-run:
+and [ModSettings 0.3.1](https://github.com/holyfurries/mod-settings/releases/tag/v0.3.1)
+as a compile-time reference. Mod Manager & Phone App is discovered through
+MelonPreferences and is not a build dependency. Game assemblies are not needed
+to compile. With the build references extracted, run:
 
 ```sh
 dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
@@ -149,7 +157,10 @@ load ModSettings 0.3.1, followed by 7,049 repeated S1CORE
 failure in S1CORE, not evidence that the game entered gameplay or froze. The
 settings menu is now isolated as optional: without ModSettings, S1CORE keeps
 its diagnostics initialized, logs one warning, and stops updates if core
-initialization itself fails.
+initialization itself fails. The optional Mod Manager & Phone App UI reads the
+same MelonPreferences settings; the category is named `[S1CORE]` so it matches
+the manager's documented mod-name discovery rule. Old values are migrated from
+`[CompatibilityHelper]`.
 
 ## Work still needed
 
@@ -187,10 +198,10 @@ To move toward broader, safe compatibility, the next work should be:
    transitions with representative mod combinations. Verify the cap alongside
    VSync, display refresh rates, and other frame-rate mods; do not claim a
    universal FPS target or lag-free guarantee.
-8. **Expand supported environments and releases:** Decide whether Mono is in
+8. **Expand supported environments and releases:** Test the documented
+   Mod Manager & Phone App integration in-game; decide whether Mono is in
    scope, test each backend and game/loader version independently, and add
-   validated package metadata for in-game mod managers after compatibility
-   requirements are known.
+   validated package metadata for in-game mod managers.
 9. **Coordinate with other frameworks:** Identify Polyfill, S1API, S1MAPI,
    Personnel, SideHustle and MeshVault through verified version-aware adapters;
    do not replace or duplicate their functionality.

@@ -4,13 +4,15 @@ using System.Runtime.CompilerServices;
 
 [assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "S1CORE", "0.2.0", "Schedule-1-mods")]
 [assembly: MelonGame("TVGS", "Schedule I")]
-[assembly: MelonOptionalDependencies("ModSettings")]
+[assembly: MelonOptionalDependencies("ModSettings", "ModManager&PhoneApp")]
 
 namespace CompatibilityHelper;
 
 public sealed class CompatibilityHelperMod : MelonMod
 {
     private const string ModName = "S1CORE";
+    private const string PreferenceCategoryName = "S1CORE";
+    private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
@@ -31,12 +33,19 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnInitializeMelon()
     {
-        var preferences = MelonPreferences.CreateCategory("CompatibilityHelper");
-        capEnabled = preferences.CreateEntry("EnableFrameRateCap", false);
-        frameRate = preferences.CreateEntry("FrameRateCap", 60);
-        monitorFrameSpikes = preferences.CreateEntry("MonitorFrameSpikes", false);
-        frameSpikeThreshold = preferences.CreateEntry("FrameSpikeThresholdMs", 100);
-        monitorSceneInitialization = preferences.CreateEntry("MonitorSceneInitialization", false);
+        var legacyPreferences = MelonPreferences.CreateCategory(
+            LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
+        var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
+        capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
+            "Enable FPS cap", "Apply the configured Unity frame-rate cap.");
+        frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
+            "FPS cap", "Target frame rate when the FPS cap is enabled.");
+        monitorFrameSpikes = CreatePreference(preferences, legacyPreferences, "MonitorFrameSpikes", false,
+            "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
+        frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
+            "Frame spike threshold (ms)", "Count frame intervals at or above this threshold.");
+        monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
+            "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
         runtimeInitialized = true;
 
         try
@@ -65,6 +74,20 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             ReportSettingsUnavailable(ex);
         }
+    }
+
+    private static MelonPreferences_Entry<T> CreatePreference<T>(
+        MelonPreferences_Category preferences,
+        MelonPreferences_Category legacyPreferences,
+        string identifier,
+        T defaultValue,
+        string displayName,
+        string description)
+        where T : struct
+    {
+        T? legacyValue = legacyPreferences.GetEntry<T>(identifier)?.Value;
+        return preferences.CreateEntry(identifier,
+            PreferenceMigration.GetInitialValue(legacyValue, defaultValue), displayName, description);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
