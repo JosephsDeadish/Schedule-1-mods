@@ -23,6 +23,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
     private MelonPreferences_Entry<bool> controllerChassisHorn = null!;
+    private MelonPreferences_Entry<bool> controllerChassisHazard = null!;
     private MelonPreferences_Entry<bool> controllerSimpleCall = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
@@ -97,6 +98,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
         controllerChassisHorn = CreatePreference(preferences, legacyPreferences, "ControllerChassisHorn", false,
             "Chassis controller horn", "Use the Xbox X / PlayStation Square button for a one-shot Chassis horn while driving.");
+        controllerChassisHazard = CreatePreference(preferences, legacyPreferences, "ControllerChassisHazard", false,
+            "Chassis controller hazard lights", "Use Xbox LB / PlayStation L1 to toggle Chassis hazard lights while driving.");
         controllerSimpleCall = CreatePreference(preferences, legacyPreferences, "ControllerSimpleCall", false,
             "SimpleCall controller action", "Use the Xbox X / PlayStation Square button to call the selected dealer while SimpleCall's button is active.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
@@ -251,6 +254,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         ExpansionMapMarkers.Tick();
         ChassisControllerHorn.Tick(controllerChassisHorn.Value,
+            message => LoggerInstance.Warning(message));
+        ChassisControllerHazardLights.Tick(controllerChassisHazard.Value,
             message => LoggerInstance.Warning(message));
         SimpleCallController.Tick(controllerSimpleCall.Value,
             message => LoggerInstance.Warning(message));

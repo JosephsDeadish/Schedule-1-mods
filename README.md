@@ -396,6 +396,16 @@ state; holding the button does not produce a continuous horn. The adapter only
 supports Chassis versions exposing the verified `Chassis.Api.ChassisApi.Honk`
 signature.
 
+The optional **Chassis controller hazard lights** setting maps Xbox `LB` /
+PlayStation `L1` to Chassis' public `ChassisApi.Indicator` and
+`ChassisApi.SetIndicator` APIs. It toggles hazard lights on a press and is off
+by default. It acts only for the local driver's vehicle when that vehicle
+accepts input and the game is not in text-entry mode. Choose a free button;
+this may conflict with a separately configured Chassis controller binding.
+This adapter was checked against
+[Chassis commit `ee90e5f`](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/tree/ee90e5f032a49965445d7d6627bd538dd81bf117);
+other versions and in-game/multiplayer behavior have not been tested.
+
 The published Chassis 1.15.2 source has its own controller bindings for
 first-person view, left and right indicators, and ignition. Under `[Chassis]`
 in `UserData/MelonPreferences.cfg`, the respective entries are
