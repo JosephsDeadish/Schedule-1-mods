@@ -15,6 +15,8 @@ internal sealed class ControllerPhoneScroller
     private readonly Lazy<Type?> eventSystemType = new(() =>
         FindType("UnityEngine.EventSystems.EventSystem", "UnityEngine.UI"));
     private float rescanTimer;
+    private float retryTimer;
+    private float retryDelay = 0.5f;
     private bool hasScanned;
     private bool warned;
 
@@ -29,6 +31,8 @@ internal sealed class ControllerPhoneScroller
         {
             scrollRects.Clear();
             rescanTimer = 0;
+            retryTimer = 0;
+            retryDelay = 0.5f;
             hasScanned = false;
             return;
         }
@@ -37,6 +41,13 @@ internal sealed class ControllerPhoneScroller
         {
             float elapsed = float.IsFinite(deltaTime) ? Math.Clamp(deltaTime, 0, 0.1f) : 0f;
             rescanTimer -= elapsed;
+            if (retryTimer > 0)
+            {
+                retryTimer -= elapsed;
+                if (retryTimer > 0)
+                    return;
+            }
+
             object? gamepad = currentGamepad.Value?.GetValue(null);
             if (gamepad == null)
                 return;
@@ -45,35 +56,43 @@ internal sealed class ControllerPhoneScroller
             if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
                 return;
 
-            object? target = FindSelectedPhoneScrollRect();
-            if (target == null)
-            {
-                if (!hasScanned || rescanTimer <= 0)
-                    RefreshScrollRects();
-                target = FindOnlyPhoneScrollRect();
-            }
-            if (target == null)
-                return;
-
-            PropertyInfo? position = target.GetType().GetProperty("verticalNormalizedPosition");
-            if (position?.CanRead != true || position.CanWrite != true
-                || position.GetValue(target) is not float currentPosition)
-                return;
-
-            float nextPosition = ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed);
-            if (nextPosition != currentPosition)
-                position.SetValue(target, nextPosition);
+            Scroll(stickY, upPressed, downPressed, elapsed);
+            retryDelay = 0.5f;
         }
         catch (Exception ex)
         {
             scrollRects.Clear();
             hasScanned = false;
+            retryTimer = retryDelay;
+            retryDelay = Math.Min(retryDelay * 2, 4f);
             if (warned)
                 return;
 
             warned = true;
             warningLogger($"Controller phone scrolling is unavailable in this game UI: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    private void Scroll(float stickY, bool upPressed, bool downPressed, float elapsed)
+    {
+        object? target = FindSelectedPhoneScrollRect();
+        if (target == null)
+        {
+            if (!hasScanned || rescanTimer <= 0)
+                RefreshScrollRects();
+            target = FindOnlyPhoneScrollRect();
+        }
+        if (target == null)
+            return;
+
+        PropertyInfo? position = target.GetType().GetProperty("verticalNormalizedPosition");
+        if (position?.CanRead != true || position.CanWrite != true
+            || position.GetValue(target) is not float currentPosition)
+            return;
+
+        float nextPosition = ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed);
+        if (nextPosition != currentPosition)
+            position.SetValue(target, nextPosition);
     }
 
     private object? FindSelectedPhoneScrollRect()

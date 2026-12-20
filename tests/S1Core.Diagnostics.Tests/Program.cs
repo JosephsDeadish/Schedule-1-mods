@@ -192,6 +192,51 @@ Check(UnityEngine.Object.SearchCount == 2 && replacementScrollRect.Writes == 1,
 scroller.Tick(false, 0.016f);
 scroller.Tick(true, 0.016f);
 Check(UnityEngine.Object.SearchCount == 3, "Re-enabling phone scrolling must refresh the fallback list.");
+
+int scrollerWarnings = 0;
+var retryScroller = new ControllerPhoneScroller(_ => scrollerWarnings++);
+UnityEngine.Object.SearchCount = 0;
+UnityEngine.Object.ThrowOnSearch = true;
+retryScroller.Tick(true, 0.1f);
+for (int i = 0; i < 4; i++)
+    retryScroller.Tick(true, 0.1f);
+Check(UnityEngine.Object.SearchCount == 1 && scrollerWarnings == 1,
+    "A failed search must not retry on every held-input frame.");
+for (int i = 0; i < 200; i++)
+    retryScroller.Tick(true, 0.1f);
+Check(UnityEngine.Object.SearchCount is >= 6 and <= 9 && scrollerWarnings == 1,
+    "Persistent failures must retry with a bounded backoff and only one warning.");
+UnityEngine.Object.ThrowOnSearch = false;
+int writesBeforeRecovery = replacementScrollRect.Writes;
+for (int i = 0; i < 41; i++)
+    retryScroller.Tick(true, 0.1f);
+Check(replacementScrollRect.Writes > writesBeforeRecovery,
+    "Scrolling must recover after the failure clears without toggling the setting.");
+
+UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject = replacementScrollRect.gameObject;
+replacementScrollRect.gameObject.transform.Component = replacementScrollRect;
+replacementScrollRect.verticalNormalizedPosition = 0.5f;
+replacementScrollRect.ThrowOnWrite = true;
+retryScroller.Tick(true, 0.1f);
+replacementScrollRect.ThrowOnWrite = false;
+writesBeforeRecovery = replacementScrollRect.Writes;
+retryScroller.Tick(true, 0.1f);
+Check(replacementScrollRect.Writes == writesBeforeRecovery,
+    "Exceptions from selected lists must also pause retries.");
+for (int i = 0; i < 5; i++)
+    retryScroller.Tick(true, 0.1f);
+Check(replacementScrollRect.Writes > writesBeforeRecovery,
+    "Successful recovery must reset the backoff for a subsequent failure.");
+
+replacementScrollRect.ThrowOnWrite = true;
+retryScroller.Tick(true, 0.1f);
+replacementScrollRect.ThrowOnWrite = false;
+writesBeforeRecovery = replacementScrollRect.Writes;
+retryScroller.Tick(false, 0.016f);
+retryScroller.Tick(true, 0.016f);
+Check(replacementScrollRect.Writes == writesBeforeRecovery + 1 && scrollerWarnings == 1,
+    "Toggling the setting must immediately retry without repeating the warning.");
+UnityEngine.Object.ThrowOnSearch = false;
 UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;
 Console.WriteLine("Controller phone scroller checks passed.");
@@ -216,6 +261,27 @@ Check(VehicleAwakeDiagnosticFormatting.Describe(null) == "(unknown instance)",
 Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeVehicleComponent())
     == "FakeVehicleComponent ('RainVehicle(Clone)'); attached components: FakeVehicleComponentMarker, FakeVehicleCollider",
     "Vehicle diagnostics must capture the game-object name and attached component types.");
+Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeGenericVehicle())
+    == "FakeGenericVehicle; attached components: FakeVehicleComponentMarker",
+    "Generic component enumeration must use UnityEngine.Component.");
+var il2CppVehicle = new FakeIl2CppVehicle();
+Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
+    == "FakeIl2CppVehicle; attached components: FakeVehicleCollider"
+    && il2CppVehicle.gameObject.ReceivedType == typeof(UnityEngine.Component),
+    "IL2CPP enumeration must convert and pass the Unity component type.");
+Il2CppInterop.Runtime.Il2CppType.ReturnNull = true;
+Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
+    == "FakeIl2CppVehicle; attached components: (unavailable: Unity component type conversion failed)",
+    "An unavailable IL2CPP conversion must be reported.");
+Il2CppInterop.Runtime.Il2CppType.ReturnNull = false;
+Il2CppInterop.Runtime.Il2CppType.ThrowOnConvert = true;
+Check(VehicleAwakeDiagnosticFormatting.Describe(il2CppVehicle)
+    == "FakeIl2CppVehicle; attached components: (unavailable: InvalidOperationException)",
+    "A failing IL2CPP conversion must be reported without propagating.");
+Il2CppInterop.Runtime.Il2CppType.ThrowOnConvert = false;
+Check(VehicleAwakeDiagnosticFormatting.Describe(new FakeMissingApiVehicle())
+    == "FakeMissingApiVehicle; attached components: (unavailable: component enumeration API not found)",
+    "Missing component enumeration methods must be reported.");
 Console.WriteLine("Vehicle Awake diagnostic formatting checks passed.");
 
 sealed class FakeControllerActionReference(FakeControllerAction action)
@@ -251,13 +317,48 @@ sealed class FakeVehicleComponent
 sealed class FakeVehicleGameObject
 {
     public string name => "RainVehicle(Clone)";
-    public object[] GetComponents(Type type) => new object[] { new FakeVehicleComponentMarker(), new FakeVehicleCollider() };
+    public object[] GetComponents(Type type) => type == typeof(UnityEngine.Component)
+        ? new object[] { new FakeVehicleComponentMarker(), new FakeVehicleCollider() }
+        : throw new InvalidOperationException("Unexpected component type.");
 }
 
-sealed class FakeVehicleComponentMarker
+sealed class FakeVehicleComponentMarker : UnityEngine.Component
 {
 }
 
-sealed class FakeVehicleCollider
+sealed class FakeVehicleCollider : UnityEngine.Component
 {
+}
+
+sealed class FakeGenericVehicle
+{
+    public FakeGenericVehicleGameObject gameObject { get; } = new();
+}
+
+sealed class FakeGenericVehicleGameObject
+{
+    public T[] GetComponents<T>() where T : UnityEngine.Component
+        => typeof(T) == typeof(UnityEngine.Component)
+            ? new T[] { (T)(UnityEngine.Component)new FakeVehicleComponentMarker() }
+            : throw new InvalidOperationException("Unexpected component type.");
+}
+
+sealed class FakeIl2CppVehicle
+{
+    public FakeIl2CppVehicleGameObject gameObject { get; } = new();
+}
+
+sealed class FakeIl2CppVehicleGameObject
+{
+    public Type? ReceivedType { get; private set; }
+    public UnityEngine.Component[] GetComponents(Il2CppSystem.Type type)
+    {
+        ReceivedType = type.ManagedType;
+        return new UnityEngine.Component[] { new FakeVehicleCollider() };
+    }
+}
+
+sealed class FakeMissingApiVehicle
+{
+    public object gameObject { get; } = new();
 }

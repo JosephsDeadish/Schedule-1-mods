@@ -79,6 +79,8 @@ selected.
 Horizontal-only controller input does not trigger a phone-list search, and
 the selected phone list is used without searching all UI objects. Cached
 fallback lists expire while idle and are refreshed on the next scroll input.
+If phone scrolling encounters an exception, retries are delayed with a bounded
+backoff; disabling and re-enabling the setting retries immediately.
 
 ### Install and use
 
@@ -190,14 +192,14 @@ establish the cause of the Harmony shutdown error.
 
 The full log in issue #2 also records failed `Customer.ProcessHandover` patch
 attempts for Custom Brands, Brand It, and Drug Pack, plus a
-`LandVehicle.Awake` null reference during a period when Rain's Car Mod was
 `LandVehicle.Awake` null reference during Rain's asset re-registration. In the
 latest attached log, S1CORE was enabled before the exception and reports the
 failing instance as `supercar(Clone)` at 07:30:26.763, immediately after Rain's
 “Re-registering all assets” at 07:30:26.720. The stack is still the game's
 `ScheduleOne.Vehicles.LandVehicle.Awake` user logic; it does not identify the
 null member or prove Rain caused it. The diagnostic now also records component
-types to help establish which prefab prerequisite is missing. Polyfill is
+types when available, or explains when enumeration is unavailable; this may
+help investigate prefab prerequisites but does not identify the null member. Polyfill is
 present and reports other repairs; S1CORE does not replace it or treat it as a
 requirement. Investigate other patch failures independently with specific
 versions and minimal reproductions before applying fixes.
