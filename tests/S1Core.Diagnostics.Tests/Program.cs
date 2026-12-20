@@ -351,7 +351,9 @@ UnityEngine.InputSystem.Gamepad.current = null;
 UnityEngine.EventSystems.EventSystem.current = null;
 Console.WriteLine("Controller phone scroller checks passed.");
 ControllerPhoneScrollerMetadataTests.Run();
+ControllerPhoneScrollerAssemblyTests.Run();
 ControllerCompatibilityTests.Run();
+OnUpdateProfilerTests.Run();
 OnFootBodyViewChecks.Run();
 OnFootBodyViewRuntimeTests.Run();
 

@@ -156,7 +156,7 @@ internal sealed class OnFootBodyViewController
                 || !current.Eligible))
         {
             if (current != null
-                && Equals(applied.Binding.OwnerKey, current.OwnerKey)
+                && applied.Binding.PlayerKey == current.PlayerKey
                 && current.VehicleStateActive)
             {
                 Fail("Vehicle state appeared without the pre-entry handoff; relinquishing body/head state to avoid overriding vehicle code.");

@@ -16,6 +16,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
+    private MelonPreferences_Entry<bool> profileOnUpdate = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
@@ -34,6 +35,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private VSyncOverride? vSyncOverride;
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
+    private readonly OnUpdateProfiler onUpdateProfiler = new();
     private int[] collectionBaseline = new int[3];
     private bool wasMonitoring;
     private int sampledThreshold;
@@ -56,6 +58,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Disable VSync while FPS cap is enabled", "Allow the FPS cap to control frame rate by temporarily disabling Unity VSync.");
         monitorFrameSpikes = CreatePreference(preferences, legacyPreferences, "MonitorFrameSpikes", false,
             "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
+        profileOnUpdate = CreatePreference(preferences, legacyPreferences, "ProfileOnUpdate", false,
+            "Profile S1CORE OnUpdate", "Measure elapsed time spent in S1CORE's own OnUpdate.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
             "Frame spike threshold (ms)", "Count frame intervals at or above this threshold.");
         monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
@@ -144,6 +148,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
         SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
+        SettingsMenuIntegration.Toggle(ModName, "Profile S1CORE OnUpdate", profileOnUpdate);
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
@@ -166,6 +171,24 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (!runtimeInitialized)
             return;
 
+        if (!onUpdateProfiler.Begin(profileOnUpdate.Value, out long startedAt))
+        {
+            UpdateCore();
+            return;
+        }
+
+        try
+        {
+            UpdateCore();
+        }
+        finally
+        {
+            onUpdateProfiler.End(startedAt);
+        }
+    }
+
+    private void UpdateCore()
+    {
         TryEnableVehicleDiagnostics();
         if (onFootFirstPersonBodyView.Value
             && !OnFootBodyViewVehicleHandoff.TryInstall(
@@ -469,6 +492,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void LogPerformanceSummary()
     {
+        LogOnUpdateSummary();
         if (getFrameTime == null)
         {
             LoggerInstance.Warning("Performance summary unavailable: Unity frame timing could not be accessed.");
@@ -488,6 +512,23 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg($"Recent frame window: {frameStatistics.RecentCount} frames; 1% low FPS: {FormatLow(lowOne)}; 0.1% low FPS: {FormatLow(lowTenth)}.");
         LoggerInstance.Msg($"Managed GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings.");
         ResetPerformanceSummary();
+    }
+
+    private void LogOnUpdateSummary()
+    {
+        if (!profileOnUpdate.Value)
+            return;
+
+        if (onUpdateProfiler.Failed)
+            LoggerInstance.Warning("S1CORE OnUpdate profiling stopped after a timing error; disable and re-enable it to retry.");
+        if (onUpdateProfiler.Count == 0)
+        {
+            LoggerInstance.Msg("S1CORE OnUpdate profile has no samples. Enable profiling and play for a while first.");
+            return;
+        }
+
+        LoggerInstance.Msg($"S1CORE OnUpdate elapsed time: {onUpdateProfiler.Count} invocations, total {onUpdateProfiler.TotalMilliseconds:F3} ms, average {onUpdateProfiler.AverageMilliseconds:F3} ms, max {onUpdateProfiler.MaxMilliseconds:F3} ms. Elapsed time can include scheduling and GC pauses; it cannot identify other mods, GPU time, or GC pauses.");
+        onUpdateProfiler.Reset();
     }
 
     private static string FormatLow(double? value) => value.HasValue ? value.Value.ToString("F1") : "insufficient samples";

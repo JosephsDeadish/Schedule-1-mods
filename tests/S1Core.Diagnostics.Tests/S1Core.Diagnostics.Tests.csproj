@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="../../CompatibilityHelper/FrameStatistics.cs" Link="FrameStatistics.cs" />
+    <Compile Include="../../CompatibilityHelper/OnUpdateProfiler.cs" Link="OnUpdateProfiler.cs" />
     <Compile Include="../../CompatibilityHelper/FrameRateCapController.cs" Link="FrameRateCapController.cs" />
     <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />

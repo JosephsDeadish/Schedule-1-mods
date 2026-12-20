@@ -11,13 +11,10 @@ internal sealed class ControllerPhoneScroller
     private readonly Dictionary<Type, MethodInfo?> stickReadMethods = new();
     private readonly Dictionary<Type, FieldInfo?> vectorYFields = new();
     private readonly Dictionary<Type, (MethodInfo? Method, bool Typed)> getComponentMethods = new();
-    private readonly Lazy<PropertyInfo?> currentGamepad = new(() =>
-        FindType("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
-    private readonly Lazy<Type?> scrollRectType = new(() =>
-        FindType("UnityEngine.UI.ScrollRect", "UnityEngine.UI"));
-    private readonly Lazy<MethodInfo?> findScrollRects;
-    private readonly Lazy<Type?> eventSystemType = new(() =>
-        FindType("UnityEngine.EventSystems.EventSystem", "UnityEngine.UI"));
+    private readonly AssemblyAwareCache<PropertyInfo> currentGamepad;
+    private readonly AssemblyAwareCache<Type> scrollRectType;
+    private readonly AssemblyAwareCache<MethodInfo> findScrollRects;
+    private readonly AssemblyAwareCache<Type> eventSystemType;
     private float rescanTimer;
     private float retryTimer;
     private float retryDelay = 0.5f;
@@ -26,11 +23,17 @@ internal sealed class ControllerPhoneScroller
     private PropertyInfo? eventSystemCurrent;
     private bool eventSystemCurrentResolved;
 
-    internal ControllerPhoneScroller(Action<string> warningLogger, Type? objectSearchType = null)
+    internal ControllerPhoneScroller(Action<string> warningLogger, Type? objectSearchType = null,
+        Func<string, string, Type?>? typeResolver = null)
     {
         this.warningLogger = warningLogger;
+        typeResolver ??= FindType;
+        currentGamepad = new(() =>
+            typeResolver("UnityEngine.InputSystem.Gamepad", "Unity.InputSystem")?.GetProperty("current", BindingFlags.Public | BindingFlags.Static));
+        scrollRectType = new(() => typeResolver("UnityEngine.UI.ScrollRect", "UnityEngine.UI"));
+        eventSystemType = new(() => typeResolver("UnityEngine.EventSystems.EventSystem", "UnityEngine.UI"));
         findScrollRects = new(() => FindObjectSearchMethod(
-            objectSearchType ?? FindType("UnityEngine.Object", "UnityEngine.CoreModule")));
+            objectSearchType ?? typeResolver("UnityEngine.Object", "UnityEngine.CoreModule")));
     }
 
     internal void Tick(bool enabled, float deltaTime)

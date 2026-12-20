@@ -10,6 +10,9 @@ internal static class OnFootBodyViewChecks
         OwnershipChangeRestoresBeforeReapply();
         VehicleEntryHandoffRestores();
         MissedVehicleHandoffYieldsWithoutWrites();
+        MissedVehicleHandoffWithChangedOwnerYieldsWithoutWrites();
+        VehicleStateOfReplacementPlayerRestoresOldOwner();
+        SamePlayerOwnerChangeWithoutVehicleRestores();
         FailureRollsBackAndStops();
         ExternalLayerChangeIsNotOverwritten();
         SceneResetRestores();
@@ -107,6 +110,7 @@ internal static class OnFootBodyViewChecks
     private static void MissedVehicleHandoffYieldsWithoutWrites()
     {
         var fixture = new Fixture();
+        fixture.CurrentBinding = fixture.Binding.Create("player", playerKey: 123);
         fixture.Controller.Tick(enabled: true);
         fixture.Binding.Eligible = false;
         fixture.Binding.VehicleStateActive = true;
@@ -119,6 +123,69 @@ internal static class OnFootBodyViewChecks
             "The fallback vehicle transition unexpectedly overrode vehicle-owned state.");
         Require(fixture.Binding.MeshWrites == meshWrites && fixture.Binding.HeadWrites == headWrites,
             "The fallback vehicle transition attempted further writes.");
+    }
+
+    private static void MissedVehicleHandoffWithChangedOwnerYieldsWithoutWrites()
+    {
+        var originalOwner = (Player: 123, Avatar: 10, Effects: 20, Camera: 30);
+        foreach (var changedOwner in new[]
+                 {
+                     (Player: 123, Avatar: 10, Effects: 20, Camera: 31),
+                     (Player: 123, Avatar: 11, Effects: 20, Camera: 30),
+                     (Player: 123, Avatar: 10, Effects: 21, Camera: 30)
+                 })
+        {
+            var fixture = new Fixture();
+            fixture.CurrentBinding = fixture.Binding.Create(originalOwner, playerKey: 123);
+            fixture.Controller.Tick(enabled: true);
+            fixture.Binding.Eligible = false;
+            fixture.Binding.VehicleStateActive = true;
+            fixture.CurrentBinding = fixture.Binding.Create(changedOwner, playerKey: 123);
+            int meshWrites = fixture.Binding.MeshWrites;
+            int headWrites = fixture.Binding.HeadWrites;
+
+            fixture.Controller.Tick(enabled: true);
+            Require(fixture.Controller.HasFailed, "A missed handoff with a changed owner did not fail closed.");
+            fixture.Controller.Tick(enabled: false);
+            fixture.Controller.Reset();
+
+            Require(!fixture.Controller.HasFailed, "Disabling should clear the failure after relinquishing.");
+            Require(fixture.Binding.MeshesVisible && fixture.Binding.HeadDisabled,
+                $"An owner transition to {changedOwner} overwrote potentially vehicle-owned visibility.");
+            Require(fixture.Binding.MeshWrites == meshWrites && fixture.Binding.HeadWrites == headWrites,
+                $"An owner transition to {changedOwner} attempted writes after the missed handoff.");
+        }
+    }
+
+    private static void VehicleStateOfReplacementPlayerRestoresOldOwner()
+    {
+        var fixture = new Fixture();
+        var replacement = new FakeBinding { Eligible = false, VehicleStateActive = true };
+        fixture.CurrentBinding = fixture.Binding.Create("old-owner", playerKey: 123);
+        fixture.Controller.Tick(enabled: true);
+        fixture.CurrentBinding = replacement.Create("replacement-owner", playerKey: 456);
+
+        fixture.Controller.Tick(enabled: true);
+
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled,
+            "A different player's vehicle state prevented restoration of the previous owner.");
+        Require(!fixture.Controller.HasFailed && replacement.MeshWrites == 0 && replacement.HeadWrites == 0,
+            "A replacement player in a vehicle should not be modified or fail the controller.");
+    }
+
+    private static void SamePlayerOwnerChangeWithoutVehicleRestores()
+    {
+        var fixture = new Fixture();
+        fixture.CurrentBinding = fixture.Binding.Create("old-camera", playerKey: 123);
+        fixture.Controller.Tick(enabled: true);
+        fixture.Binding.Eligible = false;
+        fixture.CurrentBinding = fixture.Binding.Create("new-camera", playerKey: 123);
+
+        fixture.Controller.Tick(enabled: true);
+
+        Require(!fixture.Binding.MeshesVisible && !fixture.Binding.HeadDisabled,
+            "A same-player owner change without vehicle state did not restore visibility.");
+        Require(!fixture.Controller.HasFailed, "A normal owner change should not fail the controller.");
     }
 
     private static void ExternalLayerChangeIsNotOverwritten()
