@@ -16,6 +16,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         try
         {
             RunSelectedHierarchyChecks();
+            RunHorizontalSelectedScrollChecks();
             RunDisabledScrollRectChecks();
             RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
@@ -38,6 +39,47 @@ internal static class ControllerPhoneScrollerMetadataTests
             UnityEngine.Object.IncludeInactive = oldIncludeInactive;
         }
         Console.WriteLine("Controller phone UI metadata checks passed.");
+    }
+
+    private static void RunHorizontalSelectedScrollChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        var horizontal = new UnityEngine.UI.ScrollRect { vertical = false, horizontal = true };
+        horizontal.gameObject.transform.name = "PhoneAppsCanvas";
+        horizontal.gameObject.transform.Component = horizontal;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = horizontal.gameObject
+        };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        pad.rightStick.value = new FakeVector { x = 1 };
+        scroller.Tick(true, 0.1f);
+        Check(horizontal.HorizontalWrites == 1
+              && Math.Abs(horizontal.horizontalNormalizedPosition - 0.65f) < 0.0001f
+              && horizontal.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+            "Right-stick horizontal input should scroll only the selected horizontal phone panel without scene scanning.");
+
+        horizontal.vertical = true;
+        pad.rightStick.value = new FakeVector { x = 0.8f, y = 0.5f };
+        scroller.Tick(true, 0.1f);
+        Check(horizontal.HorizontalWrites == 2 && horizontal.Writes == 0,
+            "The stronger right-stick axis should control a two-axis selected panel.");
+
+        pad.rightStick.value = new FakeVector { x = 0.2f, y = 0.8f };
+        scroller.Tick(true, 0.1f);
+        Check(horizontal.Writes == 1 && horizontal.HorizontalWrites == 2,
+            "Vertical scrolling should remain available on a two-axis selected panel.");
+
+        UnityEngine.EventSystems.EventSystem.current = null;
+        UnityEngine.Object.SearchCount = 0;
+        pad.rightStick.value = new FakeVector { x = 1 };
+        scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount == 0,
+            "Horizontal stick input without a selected phone panel must not trigger scene-wide fallback searches.");
     }
 
     private static void RunEmptySearchBackoffChecks()

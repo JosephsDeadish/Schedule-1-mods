@@ -16,6 +16,7 @@ internal sealed class ControllerPhoneScroller
     private readonly List<object> scrollRects = new();
     private readonly Dictionary<(Type Type, string Name, bool InstanceOnly), PropertyInfo?> properties = new();
     private readonly Dictionary<Type, MethodInfo?> stickReadMethods = new();
+    private readonly Dictionary<Type, FieldInfo?> vectorXFields = new();
     private readonly Dictionary<Type, FieldInfo?> vectorYFields = new();
     private readonly Dictionary<(Type Transform, Type Component), (MethodInfo? Method, object[]? Arguments)> getComponentMethods = new();
     private readonly AssemblyAwareCache<PropertyInfo> currentGamepad;
@@ -94,7 +95,7 @@ internal sealed class ControllerPhoneScroller
                 return;
             }
 
-            ReadScrollInput(gamepad, leftStickScrolling, out float stickY,
+            ReadScrollInput(gamepad, leftStickScrolling, out float stickX, out float stickY,
                 out bool upHeld, out bool downHeld, out bool upPressed, out bool downPressed);
             bool upActive = upHeld || upPressed;
             bool downActive = downHeld || downPressed;
@@ -109,7 +110,9 @@ internal sealed class ControllerPhoneScroller
                 upPressed = false;
                 downPressed = false;
             }
-            if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+            bool verticalInput = ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed);
+            bool horizontalInput = ControllerScrollMath.HasHorizontalInput(stickX);
+            if (!verticalInput && !horizontalInput)
             {
                 if (upActive || downActive)
                     hadVerticalInput = true;
@@ -119,7 +122,7 @@ internal sealed class ControllerPhoneScroller
             }
 
             hadVerticalInput = true;
-            Scroll(stickY, upPressed, downPressed, elapsed);
+            Scroll(stickX, stickY, upPressed, downPressed, elapsed);
             retryDelay = 0.5f;
         }
         catch (Exception ex)
@@ -203,14 +206,35 @@ internal sealed class ControllerPhoneScroller
         dpadDownRepeatRemaining = 0;
     }
 
-    private void Scroll(float stickY, bool upPressed, bool downPressed, float elapsed)
+    private void Scroll(float stickX, float stickY, bool upPressed, bool downPressed, float elapsed)
     {
         object? target = FindSelectedPhoneScrollRect(out bool selectionInPhone);
-        if (target != null && !ControllerScrollMath.HasAnalogInput(stickY)
+        if (target != null)
+        {
+            bool canScrollVertical = ReadProperty(target, "vertical") is true;
+            bool canScrollHorizontal = ReadProperty(target, "horizontal") is true;
+            bool useHorizontal = canScrollHorizontal
+                && ControllerScrollMath.HasHorizontalInput(stickX)
+                && !upPressed && !downPressed
+                && (!canScrollVertical
+                    || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed)
+                    || Math.Abs(stickX) > Math.Abs(stickY));
+            if (useHorizontal)
+            {
+                ScrollHorizontal(target, stickX, elapsed);
+                return;
+            }
+            if (!canScrollVertical || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+                return;
+        }
+
+        if (target == null && !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+            return;
+        if (target != null && !ControllerScrollMath.HasAnalogInput(stickX, stickY)
             && upPressed != downPressed)
             return;
         if (target == null && selectionInPhone
-            && !ControllerScrollMath.HasAnalogInput(stickY)
+            && !ControllerScrollMath.HasAnalogInput(stickX, stickY)
             && upPressed != downPressed)
             return;
 
@@ -246,7 +270,7 @@ internal sealed class ControllerPhoneScroller
         }
         if (target != null)
             emptySearchDelay = 0.5f;
-        if (target == null)
+        if (target == null || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
             return;
 
         PropertyInfo? position = GetProperty(target.GetType(), "verticalNormalizedPosition");
@@ -255,6 +279,19 @@ internal sealed class ControllerPhoneScroller
             return;
 
         float nextPosition = ControllerScrollMath.Advance(currentPosition, stickY, upPressed, downPressed, elapsed);
+        if (nextPosition != currentPosition)
+            position.SetValue(target, nextPosition);
+    }
+
+    private void ScrollHorizontal(object target, float stickX, float elapsed)
+    {
+        if (!ControllerScrollMath.HasHorizontalInput(stickX))
+            return;
+        PropertyInfo? position = GetProperty(target.GetType(), "horizontalNormalizedPosition");
+        if (position?.CanRead != true || position.CanWrite != true
+            || position.GetValue(target) is not float currentPosition)
+            return;
+        float nextPosition = ControllerScrollMath.AdvanceHorizontal(currentPosition, stickX, elapsed);
         if (nextPosition != currentPosition)
             position.SetValue(target, nextPosition);
     }
@@ -295,7 +332,7 @@ internal sealed class ControllerPhoneScroller
         object? result = null;
         foreach (object scrollRect in scrollRects)
         {
-            if (!IsPhoneObject(scrollRect))
+            if (!IsPhoneObject(scrollRect) || ReadProperty(scrollRect, "vertical") is not true)
                 continue;
             if (result != null)
                 return null;
@@ -341,7 +378,8 @@ internal sealed class ControllerPhoneScroller
         object? gameObject = ReadProperty(scrollRect, "gameObject");
         if (ReadProperty(gameObject, "activeInHierarchy") is not true)
             return false;
-        if (ReadProperty(scrollRect, "vertical") is not true)
+        if (ReadProperty(scrollRect, "vertical") is not true
+            && ReadProperty(scrollRect, "horizontal") is not true)
             return false;
 
         object? transform = ReadProperty(gameObject, "transform");
@@ -351,6 +389,7 @@ internal sealed class ControllerPhoneScroller
     private void ReadScrollInput(
         object gamepad,
         bool leftStickScrolling,
+        out float stickX,
         out float stickY,
         out bool upHeld,
         out bool downHeld,
@@ -367,6 +406,24 @@ internal sealed class ControllerPhoneScroller
         float rightStickY = ReadStickY(ReadProperty(gamepad, "rightStick"));
         float leftStickY = leftStickScrolling ? ReadStickY(ReadProperty(gamepad, "leftStick")) : 0f;
         stickY = Math.Abs(rightStickY) > Math.Abs(leftStickY) ? rightStickY : leftStickY;
+        stickX = ReadStickX(ReadProperty(gamepad, "rightStick"));
+    }
+
+    private float ReadStickX(object? stick)
+    {
+        if (stick == null)
+            return 0;
+        Type type = stick.GetType();
+        if (!stickReadMethods.TryGetValue(type, out MethodInfo? method))
+            stickReadMethods[type] = method = type.GetMethod("ReadValueAsObject", Type.EmptyTypes);
+        object? vector = method?.Invoke(stick, null);
+        if (vector == null)
+            return 0;
+        Type vectorType = vector.GetType();
+        if (!vectorXFields.TryGetValue(vectorType, out FieldInfo? field))
+            vectorXFields[vectorType] = field = vectorType.GetField("x", BindingFlags.Public | BindingFlags.Instance);
+        object? value = field?.GetValue(vector) ?? ReadProperty(vector, "x", instanceOnly: true);
+        return value is float x ? x : 0;
     }
 
     private float ReadStickY(object? stick)

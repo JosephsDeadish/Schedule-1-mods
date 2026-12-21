@@ -96,6 +96,7 @@ namespace UnityEngine.UI
         public bool enabled { get; set; } = true;
         public bool isActiveAndEnabled => enabled && gameObject.activeInHierarchy;
         public bool vertical { get; set; } = true;
+        public bool horizontal { get; set; } = true;
         public int Writes { get; private set; }
         public bool ThrowOnWrite { get; set; }
         public float verticalNormalizedPosition
@@ -107,6 +108,19 @@ namespace UnityEngine.UI
                     throw new InvalidOperationException("Write failed.");
                 position = value;
                 Writes++;
+            }
+        }
+        private float horizontalPosition = 0.5f;
+        public int HorizontalWrites { get; private set; }
+        public float horizontalNormalizedPosition
+        {
+            get => horizontalPosition;
+            set
+            {
+                if (ThrowOnWrite)
+                    throw new InvalidOperationException("Write failed.");
+                horizontalPosition = value;
+                HorizontalWrites++;
             }
         }
     }

@@ -161,10 +161,14 @@ on an active phone
 `ScrollRect` and prefers the ScrollRect containing the currently selected UI
 element; it will not guess if multiple phone lists are active and none is
 selected.
-Horizontal-only controller input does not trigger a phone-list search, and
-the selected phone list is used without searching all UI objects. Fallback
-searches request active objects only. Cached fallback lists expire while idle
-and are refreshed on the next scroll input.
+Horizontal-only controller input scrolls the selected phone `ScrollRect` when
+that panel has horizontal scrolling enabled. If nothing is selected, horizontal
+input does not trigger a scene-wide fallback search; only vertical fallback
+scrolling is supported. For a selected panel with both axes enabled, the
+stronger right-stick axis controls scrolling. D-pad directions remain available
+to the phone's normal selection/navigation system. Fallback searches request
+active objects only and remain limited to vertical phone lists. Cached fallback
+lists expire while idle and are refreshed on the next scroll input.
 While vertical input remains held and no eligible list is found, fallback
 searches back off from 0.5 to 1 to 2 seconds of accumulated frame time,
 clamped to at most 0.1 seconds per frame. Thus a newly opened, unselected phone

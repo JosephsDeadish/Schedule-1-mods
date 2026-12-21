@@ -196,6 +196,14 @@ Check(ControllerScrollMath.Advance(0.98f, 0, true, false, 1f) == 1f
     "Phone scrolling must remain within the normalized bounds.");
 Check(ControllerScrollMath.Advance(0.5f, 1, false, false, float.NaN) == 0.5f,
     "Invalid frame intervals must not cause phone scrolling.");
+Check(Math.Abs(ControllerScrollMath.AdvanceHorizontal(0.5f, 1, 0.1f) - 0.65f) < 0.0001f,
+    "Right-stick horizontal scrolling must advance by the bounded frame interval.");
+Check(ControllerScrollMath.AdvanceHorizontal(0.5f, 0.1f, 0.1f) == 0.5f
+    && ControllerScrollMath.AdvanceHorizontal(0.5f, 1, float.NaN) == 0.5f,
+    "Horizontal deadzones and invalid elapsed time must prevent scrolling.");
+Check(ControllerScrollMath.AdvanceHorizontal(0.98f, 1, 0.1f) == 1
+    && ControllerScrollMath.AdvanceHorizontal(0.02f, -1, 0.1f) == 0,
+    "Horizontal normalized positions must remain clamped.");
 Console.WriteLine("Controller phone scroll checks passed.");
 
 var scrollingPad = new UnityEngine.InputSystem.Gamepad();
