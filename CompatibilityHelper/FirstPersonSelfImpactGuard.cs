@@ -43,11 +43,11 @@ internal static class FirstPersonSelfImpactGuard
                 priority = Priority.First
             });
             installed = true;
-            warningLogger("First-person body view installed a narrow local melee self-impact guard.");
+            warningLogger("First-person body view installed a local self-impact guard.");
         }
         catch (Exception ex)
         {
-            warningLogger($"First-person melee self-impact guard unavailable ({ex.GetType().Name}: {ex.Message}); no impact handling was changed.");
+            warningLogger($"First-person self-impact guard unavailable ({ex.GetType().Name}: {ex.Message}); no impact handling was changed.");
         }
 
         return installed;
@@ -62,6 +62,9 @@ internal static class FirstPersonSelfImpactGuard
 
         try
         {
+            if (OnFootBodyViewRuntime.Capture()?.Eligible != true)
+                return true;
+
             Type playerType = OnFootBodyViewRuntime.FindGameType(PlayerTypeNames);
             object? localPlayer = OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", isStatic: true);
             if (localPlayer == null || !ReadBoolean(__instance, "IsLocalPlayer")
@@ -76,14 +79,11 @@ internal static class FirstPersonSelfImpactGuard
             if (localNetworkObject == null || impactSource == null)
                 return true;
 
-            string? impactType = OnFootBodyViewRuntime.ReadMember(
-                __0.GetType(), __0, "ImpactType", isStatic: false)?.ToString();
             bool suppress = FirstPersonSelfImpactGuardMath.ShouldSuppress(
                 bodyViewActive: true,
                 targetIsLocalPlayer: true,
                 sourceIsLocalPlayer: OnFootBodyViewRuntime.GetInstanceId(impactSource)
-                    == OnFootBodyViewRuntime.GetInstanceId(localNetworkObject),
-                impactType: impactType);
+                    == OnFootBodyViewRuntime.GetInstanceId(localNetworkObject));
             return !suppress;
         }
         catch (Exception ex)

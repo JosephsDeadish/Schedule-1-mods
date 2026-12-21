@@ -172,12 +172,15 @@ The registry does not create bindings, discover contexts, or adapt keyboard-only
 mods; integrations remain responsible for providing gamepad-aware predicates
 and selecting contexts when game state changes.
 
-At startup S1CORE also performs a cooperative, cached scan of methods and
+When requested with **Log controller input patterns**, S1CORE performs a
+cooperative, cached scan of methods and
 metadata in registered MelonLoader mod/plugin assemblies for common legacy
 Unity keyboard/mouse calls, Input System devices/actions, `KeyCode` bindings,
 and selected uGUI button, event-trigger, selectable, pointer/drag/drop/scroll,
 focus-navigation, submit, and cancel handler patterns. Use **Log controller input patterns** to report findings
 with their owning registered mod, declaring type, member, and detected pattern.
+The inventory is no longer scanned automatically on every launch; the first
+button press starts the scan and subsequent presses report its cached findings.
 This is a heuristic inventory, not proof that an action is unsupported: it
 doesn't infer runtime context, discover arbitrary unregistered assemblies,
 resolve every dynamically constructed action, or automatically patch input.
@@ -342,10 +345,11 @@ fallback for older builds), then can reacquire the body view after the
 conversation closes. If the dialogue canvas or its open state cannot be found,
 the feature stays inactive rather than guessing. This is a conservative
 camera/body workaround, not a fix for dialogue or NPC interaction logic. While
-the body view is active, S1CORE also suppresses only known blunt/sharp metal or
-wood melee impacts
-whose target and source are both the local player; other attackers, impact
-types, and all impacts while body view is inactive are left unchanged. If the
+the body view is active, S1CORE suppresses an impact only when both its target
+and source are the local player, regardless of impact type; impacts from other
+attackers and all impacts while body view is inactive are left unchanged. The
+guard rechecks live body-view eligibility (including NPC dialogue) when the
+impact arrives. If the
 exact local impact-send hook or runtime state cannot be verified, impacts are
 allowed. This guard does not change hit detection or prevent the swing from
 connecting with the player's collider. The body view checks state during normal mod updates and

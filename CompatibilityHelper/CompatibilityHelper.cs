@@ -64,6 +64,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private CooperativeWorkExecutor? controllerPatternScan;
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
+    private bool controllerPatternScanStarted;
 
     public override void OnInitializeMelon()
     {
@@ -72,7 +73,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
             ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
         ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
-        controllerPatternScan.TryStart(CollectControllerInputFindings().GetEnumerator());
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
@@ -565,6 +565,20 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void LogControllerInputPatterns()
     {
+        if (!controllerPatternScanStarted)
+        {
+            if (controllerPatternScan == null
+                || !controllerPatternScan.TryStart(CollectControllerInputFindings().GetEnumerator()))
+            {
+                LoggerInstance.Msg("Controller input pattern inventory could not start; S1CORE may be shutting down.");
+                return;
+            }
+
+            controllerPatternScanStarted = true;
+            LoggerInstance.Msg("Controller input pattern inventory started on demand; results will be collected over multiple frames.");
+            return;
+        }
+
         if (!controllerPatternScanComplete)
         {
             LoggerInstance.Msg("Controller input pattern inventory is still running over registered mod assemblies.");
