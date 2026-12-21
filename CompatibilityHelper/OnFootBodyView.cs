@@ -319,7 +319,7 @@ internal sealed class OnFootBodyViewController
             }
         }
 
-        if (!state.OwnsMeshesVisibility && !state.OwnsHeadVisibility)
+        if (!state.OwnsMeshesVisibility && !state.OwnsHeadVisibility && !state.HasFacialRendererState)
         {
             applied = null;
             return true;

@@ -219,6 +219,7 @@ internal static class OnFootBodyViewChecks
         bool headDisabled = false;
         bool faceShadowOnly = false;
         object? facialState = null;
+        int restoreAttempts = 0;
         var binding = new OnFootBodyViewBinding(
             "player",
             123,
@@ -239,15 +240,24 @@ internal static class OnFootBodyViewChecks
             state =>
             {
                 if (ReferenceEquals(state, facialState))
+                {
+                    restoreAttempts++;
+                    if (restoreAttempts < 3)
+                        throw new InvalidOperationException("stubbed renderer restore failure");
                     faceShadowOnly = false;
+                }
             });
         var controller = new OnFootBodyViewController(() => binding, _ => { });
 
         controller.Tick(enabled: true);
         Require(faceShadowOnly, "Eligible first-person view did not apply facial renderer filtering.");
         controller.Tick(enabled: false);
+        Require(faceShadowOnly, "A failed facial renderer restore must retain ownership for retry.");
+        controller.Tick(enabled: true);
+        Require(faceShadowOnly, "A second failed facial renderer restore must retain ownership for retry.");
+        controller.Tick(enabled: true);
         Require(!faceShadowOnly && facialState != null,
-            "Facial renderer state was not restored when first-person view ended.");
+            "Facial renderer state was not restored after retrying the failed restore.");
     }
 
     private static void SceneResetRestores()
