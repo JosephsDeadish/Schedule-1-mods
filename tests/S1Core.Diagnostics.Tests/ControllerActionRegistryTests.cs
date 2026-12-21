@@ -71,6 +71,20 @@ internal static class ControllerActionRegistryTests
         registry.SetActiveContext("Driving");
         registry.Tick(0.01f);
         Check(calls == 7, "Changing context must reset gesture state without synthesizing input.");
+
+        var allocationRegistry = new ControllerActionRegistry();
+        bool allocationPressed = false;
+        using IDisposable allocationRegistration = allocationRegistry.Register(
+            "Allocation Fixture", "Phone", "Navigate", () => allocationPressed, () => { });
+        allocationRegistry.SetActiveContext("Phone");
+        for (int i = 0; i < 10; i++)
+            allocationRegistry.Tick(0.01f);
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            allocationRegistry.Tick(0.01f);
+        long steadyStateAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Check(steadyStateAllocated == 0,
+            $"Steady-state controller action dispatch must not allocate per frame (allocated {steadyStateAllocated} bytes).");
         Console.WriteLine("Controller action registry checks passed.");
     }
 

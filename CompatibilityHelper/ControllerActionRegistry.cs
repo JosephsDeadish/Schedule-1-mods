@@ -16,6 +16,7 @@ public sealed class ControllerActionRegistry
     private readonly Dictionary<RegistrationKey, Entry> entries = new();
     private Action<string>? warningLogger;
     private string? activeContext;
+    private Entry[] activeEntries = Array.Empty<Entry>();
     private long lastTickTimestamp;
     private double elapsedSeconds;
 
@@ -52,7 +53,9 @@ public sealed class ControllerActionRegistry
         lock (sync)
         {
             added = entries.TryAdd(key, entry);
-            if (!added)
+            if (added)
+                RefreshActiveEntries();
+            else
                 duplicateLogger = warningLogger;
         }
 
@@ -77,6 +80,7 @@ public sealed class ControllerActionRegistry
             activeContext = nextContext;
             foreach (Entry entry in entries.Values)
                 entry.ResetInputState();
+            RefreshActiveEntries();
         }
     }
 
@@ -107,7 +111,7 @@ public sealed class ControllerActionRegistry
             context = activeContext;
             if (context == null)
                 return;
-            activeEntries = entries.Values.Where(entry => entry.Key.Context == context).ToArray();
+            activeEntries = this.activeEntries;
         }
 
         foreach (Entry entry in activeEntries)
@@ -195,8 +199,18 @@ public sealed class ControllerActionRegistry
         lock (sync)
         {
             if (entries.TryGetValue(entry.Key, out Entry? current) && ReferenceEquals(current, entry))
+            {
                 entries.Remove(entry.Key);
+                RefreshActiveEntries();
+            }
         }
+    }
+
+    private void RefreshActiveEntries()
+    {
+        activeEntries = activeContext == null
+            ? Array.Empty<Entry>()
+            : entries.Values.Where(entry => entry.Key.Context == activeContext).ToArray();
     }
 
     private readonly record struct RegistrationKey(string Owner, string Context, string Action);
