@@ -19,6 +19,7 @@
     <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerInputConflictPolicy.cs" Link="ControllerInputConflictPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonSelfImpactGuardMath.cs" Link="FirstPersonSelfImpactGuardMath.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonFacialRendererPolicy.cs" Link="FirstPersonFacialRendererPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ChassisControllerHornPolicy.cs" Link="ChassisControllerHornPolicy.cs" />

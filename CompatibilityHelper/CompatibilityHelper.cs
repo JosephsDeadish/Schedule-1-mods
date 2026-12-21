@@ -289,8 +289,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         bool simpleCallActionTriggered = SimpleCallController.Tick(controllerSimpleCall.Value,
             controllerSimpleCallButton.Value,
             message => LoggerInstance.Warning(message));
-        bool sharedSimpleCallHornButton = simpleCallActionTriggered
-            && string.Equals(controllerSimpleCallButton.Value, controllerChassisHornButton.Value, StringComparison.Ordinal);
+        bool sharedSimpleCallHornButton = ControllerInputConflictPolicy.IsConsumedByPriorAction(
+            simpleCallActionTriggered,
+            controllerSimpleCallButton.Value,
+            controllerChassisHornButton.Value);
         ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
             sharedSimpleCallHornButton,
             message => LoggerInstance.Warning(message));
