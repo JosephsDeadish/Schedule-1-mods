@@ -108,9 +108,14 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   separate **Allow left stick phone scrolling** setting restores the previous
   either-stick behavior and selects the stronger vertical deflection. It is off
   by default to avoid interfering with native left-stick navigation. Phone
-  scrolling itself is on by default and can be disabled. Other mod authors can also use the dependency-free controller
-  interop API to detect a connected gamepad, poll existing Unity Input System
-  actions, and retrieve binding display text for a control scheme.
+  scrolling itself is on by default and can be disabled. Fallback D-pad list
+  scrolling steps immediately, then repeats after the configurable
+  **Phone D-pad repeat delay (ms)** and at **Phone D-pad repeat interval (ms)**
+  while held. These settings affect only S1CORE's fallback list scrolling;
+  selected-control navigation remains owned by the game. Other mod authors can
+  also use the dependency-free controller interop API to detect a connected
+  gamepad, poll existing Unity Input System actions, and retrieve binding
+  display text for a control scheme.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.

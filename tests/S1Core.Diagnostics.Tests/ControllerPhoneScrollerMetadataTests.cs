@@ -18,6 +18,7 @@ internal static class ControllerPhoneScrollerMetadataTests
             RunSelectedHierarchyChecks();
             RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
+            RunDpadRepeatChecks();
             RunStickChecks();
             RunSeparatedStickChecks();
             RunAccessorChecks();
@@ -211,6 +212,52 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.38f) < 0.0001f,
             "D-pad input must still scroll a phone list when no phone control is selected.");
+    }
+
+    private static void RunDpadRepeatChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        var rect = new UnityEngine.UI.ScrollRect();
+        UnityEngine.Object.Objects = new object[] { rect };
+        UnityEngine.EventSystems.EventSystem.current = null;
+        UnityEngine.Object.SearchCount = 0;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        pad.dpad.up.wasPressedThisFrame = true;
+        pad.dpad.up.isPressed = true;
+        pad.dpad.down.wasPressedThisFrame = true;
+        pad.dpad.down.isPressed = true;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+            "Conflicting D-pad directions must not scroll or trigger fallback object discovery.");
+        pad.dpad.up.wasPressedThisFrame = false;
+        pad.dpad.up.isPressed = false;
+        pad.dpad.down.wasPressedThisFrame = false;
+        pad.dpad.down.isPressed = false;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+
+        pad.dpad.down.wasPressedThisFrame = true;
+        pad.dpad.down.isPressed = true;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 1, "A D-pad press must scroll immediately.");
+
+        pad.dpad.down.wasPressedThisFrame = false;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 1, "The configured D-pad repeat delay must suppress early repeats.");
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 2, "A held D-pad direction must repeat after the configured delay.");
+        scroller.Tick(true, 0.05f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        scroller.Tick(true, 0.05f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 3, "A held D-pad direction must repeat at the configured interval.");
+
+        pad.dpad.down.isPressed = false;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 3, "Releasing D-pad input must stop repeat scrolling.");
+        pad.dpad.down.wasPressedThisFrame = true;
+        pad.dpad.down.isPressed = true;
+        scroller.Tick(true, 0.1f, dpadRepeatDelayMilliseconds: 200, dpadRepeatIntervalMilliseconds: 100);
+        Check(rect.Writes == 4, "A new D-pad press after release must scroll immediately.");
     }
 
     private static void RunPhoneSelectionOutsideScrollRectChecks()

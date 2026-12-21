@@ -22,6 +22,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
     private MelonPreferences_Entry<bool> controllerPhoneLeftStickScrolling = null!;
+    private MelonPreferences_Entry<int> controllerPhoneDpadRepeatDelay = null!;
+    private MelonPreferences_Entry<int> controllerPhoneDpadRepeatInterval = null!;
     private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
     private MelonPreferences_Entry<bool> controllerChassisHorn = null!;
     private MelonPreferences_Entry<bool> controllerChassisHazard = null!;
@@ -99,6 +101,10 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's right stick, or D-pad when no phone control is selected.");
         controllerPhoneLeftStickScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneLeftStickScrolling", false,
             "Allow left stick phone scrolling", "Also use the left stick for scrolling; may interfere with native phone navigation.");
+        controllerPhoneDpadRepeatDelay = CreatePreference(preferences, legacyPreferences, "ControllerPhoneDpadRepeatDelayMs", 400,
+            "Phone D-pad repeat delay (ms)", "Delay before holding D-pad up/down repeats fallback phone-list scrolling.");
+        controllerPhoneDpadRepeatInterval = CreatePreference(preferences, legacyPreferences, "ControllerPhoneDpadRepeatIntervalMs", 150,
+            "Phone D-pad repeat interval (ms)", "Repeat interval for held D-pad fallback phone-list scrolling.");
         controllerInkubatorRotation = CreatePreference(preferences, legacyPreferences, "ControllerInkubatorRotation", false,
             "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
         controllerChassisHorn = CreatePreference(preferences, legacyPreferences, "ControllerChassisHorn", false,
@@ -209,6 +215,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
         SettingsMenuIntegration.Toggle(ModName, "Allow left stick phone scrolling", controllerPhoneLeftStickScrolling);
+        SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat delay (ms)", controllerPhoneDpadRepeatDelay, 100, 1500);
+        SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat interval (ms)", controllerPhoneDpadRepeatInterval, 50, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", controllerInkubatorRotation);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", controllerChassisHorn);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
@@ -302,7 +310,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
-            phoneScroller?.Tick(controllerPhoneScrolling.Value, deltaTime, controllerPhoneLeftStickScrolling.Value);
+            phoneScroller?.Tick(controllerPhoneScrolling.Value, deltaTime,
+                controllerPhoneLeftStickScrolling.Value,
+                controllerPhoneDpadRepeatDelay.Value,
+                controllerPhoneDpadRepeatInterval.Value);
         }
         catch (Exception ex)
         {

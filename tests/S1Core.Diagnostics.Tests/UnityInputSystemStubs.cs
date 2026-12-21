@@ -42,6 +42,7 @@ public class FakeDpad
 public class FakeButton
 {
     public virtual bool wasPressedThisFrame { get; set; }
+    public virtual bool isPressed { get; set; }
 }
 
 public class FakeStick
@@ -69,6 +70,11 @@ public sealed class AlternateButton : FakeButton
     public bool Pressed { get; set; }
     public bool ThrowOnRead { get; set; }
     public override bool wasPressedThisFrame
+    {
+        get => ThrowOnRead ? throw new InvalidOperationException("Button read failed.") : Pressed;
+        set => Pressed = value;
+    }
+    public override bool isPressed
     {
         get => ThrowOnRead ? throw new InvalidOperationException("Button read failed.") : Pressed;
         set => Pressed = value;
