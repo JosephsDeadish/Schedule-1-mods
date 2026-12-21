@@ -103,7 +103,8 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 - Controller-driven vertical scrolling for the selected phone UI panel when a
   gamepad is connected. When no phone control is selected, D-pad presses step
   the phone list; when a phone control is selected, D-pad input is left to the
-  game's UI navigation instead of also shifting the list. The left
+  game's UI navigation instead of also shifting the list, including while a
+  stick is scrolling. The left
   or right stick scrolls it continuously, using the stick with the stronger
   vertical deflection when both are moved. The setting is on by default and can
   be disabled. Other mod authors can also use the dependency-free controller
@@ -170,7 +171,8 @@ gamepad-action predicate and callback under an owner, action ID, and context,
 then select the current context with `SetActiveContext`. S1CORE dispatches only
 the selected context during `OnUpdate`; registrations are disposable, duplicate
 owner/context/action IDs are ignored, and a throwing registration is disabled
-without stopping other actions. Actions can be configured for press, held,
+without stopping other actions. A context switch invalidates any pending input
+samples even if the original context is immediately restored. Actions can be configured for press, held,
 release, or double-tap triggers; double-tap timing uses elapsed wall-clock time.
 The registry does not create bindings, discover contexts, or adapt keyboard-only
 mods; integrations remain responsible for providing gamepad-aware predicates

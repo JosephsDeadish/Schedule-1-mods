@@ -163,6 +163,8 @@ internal sealed class ControllerPhoneScroller
             if (fallbackHasNoTarget)
                 rescanTimer = 0;
             fallbackHasNoTarget = false;
+            upPressed = false;
+            downPressed = false;
         }
         if (target != null)
             emptySearchDelay = 0.5f;

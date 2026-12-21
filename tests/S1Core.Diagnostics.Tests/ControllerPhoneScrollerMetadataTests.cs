@@ -135,6 +135,12 @@ internal static class ControllerPhoneScrollerMetadataTests
             && Cache(scroller, "getComponentMethods").Count == componentCount,
             "Warm UI reflection metadata must be reused.");
 
+        pad.dpad.down.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        Check(first.Writes == 3 && Math.Abs(first.verticalNormalizedPosition - 0.95f) < 0.0001f,
+            "D-pad navigation must not override analog scrolling on a selected phone list.");
+        pad.dpad.down.wasPressedThisFrame = false;
+
         child.transform.parent = second.gameObject.transform;
         UnityEngine.EventSystems.EventSystem.current = new()
         {
@@ -143,7 +149,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         pad.leftStick.value = new FakeVector();
         pad.dpad.down.wasPressedThisFrame = true;
         scroller.Tick(true, 0.1f);
-        Check(second.Writes == 0 && first.Writes == 2,
+        Check(second.Writes == 0 && first.Writes == 3,
             "D-pad input must respect the live selected phone hierarchy without shifting its list.");
 
         second.gameObject.activeInHierarchy = false;

@@ -72,6 +72,49 @@ internal static class ControllerActionRegistryTests
         registry.Tick(0.01f);
         Check(calls == 7, "Changing context must reset gesture state without synthesizing input.");
 
+        var faultRegistry = new ControllerActionRegistry();
+        bool faultPressed = false;
+        int followingCalls = 0;
+        faultRegistry.SetWarningLogger(_ => throw new InvalidOperationException("logger failure"));
+        using IDisposable faulting = faultRegistry.Register("Test", "Phone", "Fault",
+            () => faultPressed, () => throw new InvalidOperationException("action failure"));
+        using IDisposable unaffected = faultRegistry.Register("Test", "Phone", "Following",
+            () => faultPressed, () => followingCalls++);
+        faultRegistry.SetActiveContext("Phone");
+        faultRegistry.Tick(0.01f);
+        faultPressed = true;
+        faultRegistry.Tick(0.01f);
+        Check(followingCalls == 1,
+            "A failing warning logger must not stop other controller actions.");
+
+        var contextRegistry = new ControllerActionRegistry();
+        bool contextPressed = false;
+        bool switchContext = false;
+        int staleCalls = 0;
+        using IDisposable switching = contextRegistry.Register("Test", "Phone", "Switch",
+            () =>
+            {
+                if (switchContext)
+                {
+                    switchContext = false;
+                    contextRegistry.SetActiveContext("Dialog");
+                    contextRegistry.SetActiveContext("Phone");
+                }
+                return contextPressed;
+            }, () => staleCalls++);
+        using IDisposable stale = contextRegistry.Register("Test", "Phone", "Stale",
+            () => contextPressed, () => staleCalls++);
+        contextRegistry.SetActiveContext("Phone");
+        contextRegistry.Tick(0.01f);
+        contextPressed = true;
+        switchContext = true;
+        contextRegistry.Tick(0.01f);
+        Check(staleCalls == 0,
+            "An old input snapshot must not dispatch after leaving and re-entering the same context.");
+        contextRegistry.Tick(0.01f);
+        Check(staleCalls == 0,
+            "The restored context must sample held input without synthesizing presses.");
+
         var allocationRegistry = new ControllerActionRegistry();
         bool allocationPressed = false;
         var activities = new List<string>();

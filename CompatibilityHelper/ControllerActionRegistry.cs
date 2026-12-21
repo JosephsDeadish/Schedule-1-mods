@@ -17,6 +17,7 @@ public sealed class ControllerActionRegistry
     private Action<string>? warningLogger;
     private Action<string>? activityReporter;
     private string? activeContext;
+    private long contextGeneration;
     private Entry[] activeEntries = Array.Empty<Entry>();
     private long lastTickTimestamp;
     private double elapsedSeconds;
@@ -79,6 +80,7 @@ public sealed class ControllerActionRegistry
                 return;
 
             activeContext = nextContext;
+            contextGeneration++;
             foreach (Entry entry in entries.Values)
                 entry.ResetInputState();
             RefreshActiveEntries();
@@ -111,6 +113,7 @@ public sealed class ControllerActionRegistry
     {
         Entry[] activeEntries;
         string? context;
+        long generation;
         lock (sync)
         {
             if (!float.IsNaN(deltaTime) && !float.IsInfinity(deltaTime) && deltaTime > 0)
@@ -118,6 +121,7 @@ public sealed class ControllerActionRegistry
             context = activeContext;
             if (context == null)
                 return;
+            generation = contextGeneration;
             activeEntries = this.activeEntries;
         }
 
@@ -126,7 +130,7 @@ public sealed class ControllerActionRegistry
             Action<string>? reportActivity;
             lock (sync)
             {
-                if (activeContext != context || entry.Faulted
+                if (contextGeneration != generation || entry.Faulted
                     || !entries.TryGetValue(entry.Key, out Entry? current)
                     || !ReferenceEquals(current, entry))
                     continue;
@@ -140,7 +144,7 @@ public sealed class ControllerActionRegistry
                 bool invoke = false;
                 lock (sync)
                 {
-                    if (activeContext != context || entry.Faulted
+                    if (contextGeneration != generation || entry.Faulted
                         || !entries.TryGetValue(entry.Key, out Entry? current)
                         || !ReferenceEquals(current, entry))
                         continue;
@@ -201,8 +205,12 @@ public sealed class ControllerActionRegistry
                     entry.Faulted = true;
                     logger = warningLogger;
                 }
-                logger?.Invoke(
-                    $"Controller action {entry.Key.Owner}/{entry.Key.Context}/{entry.Key.Action} stopped after an error ({ex.GetType().Name}: {ex.Message}).");
+                try
+                {
+                    logger?.Invoke(
+                        $"Controller action {entry.Key.Owner}/{entry.Key.Context}/{entry.Key.Action} stopped after an error ({ex.GetType().Name}: {ex.Message}).");
+                }
+                catch { }
             }
         }
     }
