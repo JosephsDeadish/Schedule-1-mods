@@ -19,6 +19,8 @@ internal static class ControllerPhoneScrollerMetadataTests
             RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
             RunDpadRepeatChecks();
+            RunStaggeredDpadConflictChecks();
+            RunHeldDpadSearchBackoffChecks();
             RunStickChecks();
             RunSeparatedStickChecks();
             RunAccessorChecks();
@@ -286,10 +288,65 @@ internal static class ControllerPhoneScrollerMetadataTests
         Check(list.Writes == 0 && UnityEngine.Object.SearchCount == 0,
             "D-pad navigation on a selected phone application outside the ScrollRect subtree must not trigger fallback scrolling or a scene search.");
         pad.dpad.down.wasPressedThisFrame = false;
+        pad.dpad.up.wasPressedThisFrame = true;
         pad.rightStick.value = new FakeVector { y = -1 };
         scroller.Tick(true, 0.1f);
-        Check(list.Writes == 1 && UnityEngine.Object.SearchCount == 1,
-            "Analog scrolling must retain the unique-phone-list fallback when selection is elsewhere in the phone hierarchy.");
+        Check(list.Writes == 1 && UnityEngine.Object.SearchCount == 1
+            && Math.Abs(list.verticalNormalizedPosition - 0.35f) < 0.0001f,
+            "A selected phone control must leave D-pad navigation to the game while analog input scrolls the fallback list.");
+    }
+
+    private static void RunStaggeredDpadConflictChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        UnityEngine.EventSystems.EventSystem.current = null;
+        var rect = new UnityEngine.UI.ScrollRect();
+        UnityEngine.Object.Objects = new object[] { rect };
+        UnityEngine.Object.ThrowOnSearch = false;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        pad.dpad.up.isPressed = true;
+        pad.dpad.up.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        pad.dpad.up.wasPressedThisFrame = false;
+        pad.dpad.down.isPressed = true;
+        pad.dpad.down.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.62f) < 0.0001f,
+            "A second, opposing held D-pad direction must not scroll even when repeat pulses are staggered.");
+        pad.dpad.down.wasPressedThisFrame = false;
+        pad.rightStick.value = new FakeVector { y = -1 };
+        scroller.Tick(true, 0.1f);
+        Check(rect.Writes == 2 && Math.Abs(rect.verticalNormalizedPosition - 0.47f) < 0.0001f,
+            "Opposing held D-pad directions must not override right-stick scrolling.");
+    }
+
+    private static void RunHeldDpadSearchBackoffChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        UnityEngine.EventSystems.EventSystem.current = null;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        UnityEngine.Object.ThrowOnSearch = false;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+        pad.dpad.down.isPressed = true;
+        pad.dpad.down.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        pad.dpad.down.wasPressedThisFrame = false;
+        for (int i = 0; i < 50; i++)
+            scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount >= 3 && UnityEngine.Object.SearchCount <= 4,
+            "Holding D-pad input without a phone list must preserve empty-search backoff between repeat pulses.");
+        int searches = UnityEngine.Object.SearchCount;
+        pad.dpad.down.isPressed = false;
+        scroller.Tick(true, 0.1f);
+        pad.dpad.down.isPressed = true;
+        pad.dpad.down.wasPressedThisFrame = true;
+        scroller.Tick(true, 0.1f);
+        Check(UnityEngine.Object.SearchCount == searches + 1,
+            "Releasing and pressing D-pad input after an empty search must immediately retry discovery.");
     }
 
     private static void RunStickChecks()

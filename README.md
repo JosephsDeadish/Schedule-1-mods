@@ -111,7 +111,9 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   scrolling itself is on by default and can be disabled. Fallback D-pad list
   scrolling steps immediately, then repeats after the configurable
   **Phone D-pad repeat delay (ms)** and at **Phone D-pad repeat interval (ms)**
-  while held. These settings affect only S1CORE's fallback list scrolling;
+  while held. Opposite held D-pad directions cancel, and holding a direction
+  without an eligible list retains the fallback search backoff. These settings
+  affect only S1CORE's fallback list scrolling;
   selected-control navigation remains owned by the game. Other mod authors can
   also use the dependency-free controller interop API to detect a connected
   gamepad, poll existing Unity Input System actions, and retrieve binding

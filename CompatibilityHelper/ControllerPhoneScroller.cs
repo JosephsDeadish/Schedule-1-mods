@@ -96,20 +96,25 @@ internal sealed class ControllerPhoneScroller
 
             ReadScrollInput(gamepad, leftStickScrolling, out float stickY,
                 out bool upHeld, out bool downHeld, out bool upPressed, out bool downPressed);
+            bool upActive = upHeld || upPressed;
+            bool downActive = downHeld || downPressed;
             float repeatDelay = Math.Clamp(dpadRepeatDelayMilliseconds, 100, 1500) / 1000f;
             float repeatInterval = Math.Clamp(dpadRepeatIntervalMilliseconds, 50, 1000) / 1000f;
             upPressed = AdvanceDpadRepeat(upHeld, upPressed, elapsed, repeatDelay, repeatInterval,
                 ref dpadUpWasHeld, ref dpadUpRepeatRemaining);
             downPressed = AdvanceDpadRepeat(downHeld, downPressed, elapsed, repeatDelay, repeatInterval,
                 ref dpadDownWasHeld, ref dpadDownRepeatRemaining);
-            if (upPressed && downPressed && !ControllerScrollMath.HasAnalogInput(stickY))
+            if (upActive && downActive)
             {
-                EndVerticalInput();
-                return;
+                upPressed = false;
+                downPressed = false;
             }
             if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
             {
-                EndVerticalInput();
+                if (upActive || downActive)
+                    hadVerticalInput = true;
+                else
+                    EndVerticalInput();
                 return;
             }
 
@@ -208,6 +213,12 @@ internal sealed class ControllerPhoneScroller
             && !ControllerScrollMath.HasAnalogInput(stickY)
             && upPressed != downPressed)
             return;
+
+        if (selectionInPhone)
+        {
+            upPressed = false;
+            downPressed = false;
+        }
 
         if (target == null)
         {
