@@ -380,7 +380,12 @@ disable, scene load, or shutdown. This may remove a duplicate held-item model,
 but has not been validated with all equipment or clothing. It does not hide
 duplicate avatar arms, filter attacks against the local avatar, or repair
 game/mod interaction raycasts; those still require game-specific runtime
-validation. The
+validation. Use **Log first-person renderers** in S1CORE's settings and share
+the resulting log when diagnosing duplicate arms. The on-demand report
+identifies renderers under the first-person viewmodel, its avatar and hand
+container, the local avatar, and the held item, including renderer state, mesh,
+bones, and bounds. It is read-only and caps output at 256 unique renderers; it
+does not guess which renderer is safe to hide. The
 previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.

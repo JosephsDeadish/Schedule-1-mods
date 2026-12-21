@@ -8,8 +8,6 @@ internal static class FirstPersonRendererDiagnostics
 {
     private const BindingFlags InstanceMembers =
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    private const BindingFlags StaticMembers =
-        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
     private const int MaximumRendererReports = 256;
     private static readonly string[] ViewmodelTypeNames =
         { "Il2CppScheduleOne.PlayerScripts.ViewmodelAvatar", "ScheduleOne.PlayerScripts.ViewmodelAvatar" };
