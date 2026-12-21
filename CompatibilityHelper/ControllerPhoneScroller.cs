@@ -208,71 +208,88 @@ internal sealed class ControllerPhoneScroller
 
     private void Scroll(float stickX, float stickY, bool upPressed, bool downPressed, float elapsed)
     {
-        object? target = FindSelectedPhoneScrollRect(out bool selectionInPhone);
-        if (target != null)
+        object? selectedTransform = GetSelectedPhoneTransform(out bool selectionInPhone);
+        bool verticalAnalog = ControllerScrollMath.HasVerticalInput(stickY, false, false);
+        bool horizontalAnalog = ControllerScrollMath.HasHorizontalInput(stickX);
+        if (selectionInPhone && !verticalAnalog && !horizontalAnalog
+            && upPressed != downPressed)
+            return;
+
+        object? target = null;
+        bool useHorizontal = false;
+        if (selectedTransform != null && (verticalAnalog || horizontalAnalog))
         {
-            bool canScrollVertical = ReadProperty(target, "vertical") is true;
-            bool canScrollHorizontal = ReadProperty(target, "horizontal") is true;
-            bool useHorizontal = canScrollHorizontal
-                && ControllerScrollMath.HasHorizontalInput(stickX)
-                && !upPressed && !downPressed
-                && (!canScrollVertical
-                    || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed)
-                    || Math.Abs(stickX) > Math.Abs(stickY));
-            if (useHorizontal)
+            bool preferHorizontal = horizontalAnalog
+                && (!verticalAnalog || Math.Abs(stickX) > Math.Abs(stickY));
+            if (preferHorizontal)
             {
-                ScrollHorizontal(target, stickX, elapsed);
+                target = FindScrollableSelectedPhoneScrollRect(
+                    selectedTransform, horizontal: true,
+                    ControllerScrollMath.AdvanceHorizontal(0.5f, stickX, elapsed) - 0.5f);
+                useHorizontal = target != null;
+            }
+            if (target == null && verticalAnalog)
+            {
+                target = FindScrollableSelectedPhoneScrollRect(
+                    selectedTransform, horizontal: false,
+                    ControllerScrollMath.Advance(0.5f, stickY, false, false, elapsed) - 0.5f);
+                useHorizontal = false;
+            }
+            if (target == null && !preferHorizontal && horizontalAnalog)
+            {
+                target = FindScrollableSelectedPhoneScrollRect(
+                    selectedTransform, horizontal: true,
+                    ControllerScrollMath.AdvanceHorizontal(0.5f, stickX, elapsed) - 0.5f);
+                useHorizontal = target != null;
+            }
+
+            if (target != null)
+            {
+                if (fallbackHasNoTarget)
+                    rescanTimer = 0;
+                fallbackHasNoTarget = false;
+                emptySearchDelay = 0.5f;
+                if (useHorizontal)
+                    ScrollHorizontal(target, stickX, elapsed);
+                else
+                    ScrollVertical(target, stickY, false, false, elapsed);
                 return;
             }
-            if (!canScrollVertical || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
-                return;
         }
 
-        if (target == null && !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+        if (selectionInPhone && !verticalAnalog)
             return;
-        if (target != null && !ControllerScrollMath.HasAnalogInput(stickX, stickY)
-            && upPressed != downPressed)
+        if (!verticalAnalog && upPressed == downPressed)
             return;
-        if (target == null && selectionInPhone
-            && !ControllerScrollMath.HasAnalogInput(stickX, stickY)
-            && upPressed != downPressed)
-            return;
-
         if (selectionInPhone)
         {
             upPressed = false;
             downPressed = false;
         }
 
-        if (target == null)
+        bool refreshed = false;
+        if (!hasScanned || rescanTimer <= 0)
         {
-            bool refreshed = false;
-            if (!hasScanned || rescanTimer <= 0)
-            {
-                RefreshScrollRects();
-                refreshed = true;
-            }
-            target = FindOnlyPhoneScrollRect();
-            fallbackHasNoTarget = target == null;
-            if (refreshed && fallbackHasNoTarget)
-            {
-                rescanTimer = emptySearchDelay;
-                emptySearchDelay = Math.Min(emptySearchDelay * 2, 2f);
-            }
+            RefreshScrollRects();
+            refreshed = true;
         }
-        else
+        target = FindOnlyPhoneScrollRect();
+        fallbackHasNoTarget = target == null;
+        if (refreshed && fallbackHasNoTarget)
         {
-            if (fallbackHasNoTarget)
-                rescanTimer = 0;
-            fallbackHasNoTarget = false;
-            upPressed = false;
-            downPressed = false;
+            rescanTimer = emptySearchDelay;
+            emptySearchDelay = Math.Min(emptySearchDelay * 2, 2f);
         }
         if (target != null)
             emptySearchDelay = 0.5f;
-        if (target == null || !ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
+        if (target == null)
             return;
 
+        ScrollVertical(target, stickY, upPressed, downPressed, elapsed);
+    }
+
+    private void ScrollVertical(object target, float stickY, bool upPressed, bool downPressed, float elapsed)
+    {
         PropertyInfo? position = GetProperty(target.GetType(), "verticalNormalizedPosition");
         if (position?.CanRead != true || position.CanWrite != true
             || position.GetValue(target) is not float currentPosition)
@@ -296,22 +313,46 @@ internal sealed class ControllerPhoneScroller
             position.SetValue(target, nextPosition);
     }
 
-    private object? FindSelectedPhoneScrollRect(out bool selectionInPhone)
+    private object? GetSelectedPhoneTransform(out bool selectionInPhone)
     {
         Type? eventSystem = eventSystemType.Value;
         object? current = eventSystem == null ? null : GetEventSystemCurrent(eventSystem)?.GetValue(null);
         object? selected = ReadProperty(current, "currentSelectedGameObject");
         object? transform = ReadProperty(selected, "transform");
         selectionInPhone = transform != null && IsPhoneTransform(transform);
+        return transform;
+    }
+
+    private object? FindScrollableSelectedPhoneScrollRect(object transform, bool horizontal, float delta)
+    {
         while (transform != null)
         {
             object? candidate = GetComponent(transform, scrollRectType.Value);
-            if (candidate != null && IsPhoneObject(candidate))
+            if (candidate != null && IsPhoneObject(candidate)
+                && CanScroll(candidate, horizontal, delta))
                 return candidate;
-            transform = ReadProperty(transform, "parent");
+            object? parent = ReadProperty(transform, "parent");
+            if (parent == null)
+                break;
+            transform = parent;
         }
 
         return null;
+    }
+
+    private bool CanScroll(object scrollRect, bool horizontal, float delta)
+    {
+        if (Math.Abs(delta) < float.Epsilon
+            || ReadProperty(scrollRect, horizontal ? "horizontal" : "vertical") is not true)
+            return false;
+        PropertyInfo? position = GetProperty(scrollRect.GetType(),
+            horizontal ? "horizontalNormalizedPosition" : "verticalNormalizedPosition");
+        if (position?.CanRead != true || position.GetValue(scrollRect) is not float current)
+            return false;
+        float next = horizontal
+            ? ControllerScrollMath.AdvanceHorizontal(current, delta > 0 ? 1 : -1, 0.1f)
+            : Math.Clamp(current + delta, 0, 1);
+        return next != current;
     }
 
     private bool IsPhoneTransform(object transform)

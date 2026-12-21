@@ -5,6 +5,7 @@
     <AssemblyName>S1CORE</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <MelonLoaderDir Condition="'$(MelonLoaderDir)' == '' and '$(GameDir)' != ''">$(GameDir)/MelonLoader</MelonLoaderDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +15,6 @@
 
   <Target Name="CheckModReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(MelonLoaderDir)/net6/MelonLoader.dll') Or !Exists('$(MelonLoaderDir)/net6/0Harmony.dll')"
-           Text="Set MelonLoaderDir to a MelonLoader directory containing the net6 assemblies." />
+           Text="S1CORE requires the net6 references from MelonLoader 0.7.3. Set MelonLoaderDir to its MelonLoader folder (or GameDir to the game installation), e.g. dotnet build -p:MelonLoaderDir=/path/to/MelonLoader. Game assemblies are not required or redistributed." />
   </Target>
 </Project>

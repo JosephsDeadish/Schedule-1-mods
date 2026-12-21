@@ -166,9 +166,14 @@ that panel has horizontal scrolling enabled. If nothing is selected, horizontal
 input does not trigger a scene-wide fallback search; only vertical fallback
 scrolling is supported. For a selected panel with both axes enabled, the
 stronger right-stick axis controls scrolling. D-pad directions remain available
-to the phone's normal selection/navigation system. Fallback searches request
-active objects only and remain limited to vertical phone lists. Cached fallback
-lists expire while idle and are refreshed on the next scroll input.
+to the phone's normal selection/navigation system. For a selected item inside
+nested phone `ScrollRect`s, scrolling uses the innermost panel that can move in
+the requested direction, then bubbles to an ancestor when that panel reaches
+its boundary. When a phone item is selected outside any scroll panel, vertical
+stick scrolling can still use the existing unique-list fallback; horizontal
+scrolling never guesses a fallback target. Fallback searches request active
+objects only and remain limited to vertical phone lists. Cached fallback lists
+expire while idle and are refreshed on the next scroll input.
 While vertical input remains held and no eligible list is found, fallback
 searches back off from 0.5 to 1 to 2 seconds of accumulated frame time,
 clamped to at most 0.1 seconds per frame. Thus a newly opened, unselected phone
@@ -527,12 +532,30 @@ Requires a .NET SDK that can target .NET 6 and the `net6` directory from
 [MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3).
 Neither ModSettings nor Mod Manager & Phone App is a compile-time or runtime
 requirement. Game assemblies are not needed to compile. With the MelonLoader
-references extracted, run:
+references extracted to `MelonLoader/net6`, run:
 
 ```sh
 dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
   -p:MelonLoaderDir="/path/to/MelonLoader"
 ```
+
+For an installed game with MelonLoader already installed, pass the game
+installation directory instead:
+
+```sh
+dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
+  -p:GameDir="/path/to/Schedule I"
+```
+
+`GameDir` resolves references from `GameDir/MelonLoader/net6`; use
+`MelonLoaderDir` when MelonLoader is stored separately or in a nonstandard
+location. Obtain MelonLoader 0.7.3 from its official release page above and
+install/extract it according to its instructions. Do not copy game-generated
+assemblies into this repository: they are proprietary and are not needed by
+this project's reflection-based game API adapter. The CI build downloads the
+public MelonLoader 0.7.3 release archive, verifies its pinned SHA-256, and
+uses only `MelonLoader/net6` reference assemblies; it does not fetch or package
+game assemblies.
 
 The output is `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.

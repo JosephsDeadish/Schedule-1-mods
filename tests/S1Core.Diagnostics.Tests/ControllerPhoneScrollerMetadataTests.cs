@@ -17,6 +17,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         {
             RunSelectedHierarchyChecks();
             RunHorizontalSelectedScrollChecks();
+            RunNestedScrollBoundaryChecks();
             RunDisabledScrollRectChecks();
             RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
@@ -80,6 +81,49 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(UnityEngine.Object.SearchCount == 0,
             "Horizontal stick input without a selected phone panel must not trigger scene-wide fallback searches.");
+    }
+
+    private static void RunNestedScrollBoundaryChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        UnityEngine.Object.Objects = Array.Empty<object>();
+        UnityEngine.Object.SearchCount = 0;
+        var outer = new UnityEngine.UI.ScrollRect();
+        outer.gameObject.transform.name = "PhoneOuterScroll";
+        outer.gameObject.transform.Component = outer;
+        var inner = new UnityEngine.UI.ScrollRect();
+        inner.gameObject.transform.name = "NestedList";
+        inner.gameObject.transform.parent = outer.gameObject.transform;
+        inner.gameObject.transform.Component = inner;
+        var selected = new UnityEngine.GameObject();
+        selected.transform.name = "SelectedApp";
+        selected.transform.parent = inner.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = selected
+        };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        pad.leftStick.value = new FakeVector { y = -1 };
+        scroller.Tick(true, 0.1f);
+        Check(inner.Writes == 1 && outer.Writes == 0,
+            "Nested phone scrolling should use the innermost ScrollRect while it can still scroll.");
+
+        inner.verticalNormalizedPosition = 0;
+        int innerVerticalWrites = inner.Writes;
+        pad.leftStick.value = new FakeVector { y = -1 };
+        scroller.Tick(true, 0.1f);
+        Check(inner.Writes == innerVerticalWrites && outer.Writes == 1,
+            "Nested phone scrolling should bubble to the nearest scrollable ancestor at the inner boundary.");
+
+        inner.horizontalNormalizedPosition = 1;
+        int innerHorizontalWrites = inner.HorizontalWrites;
+        pad.leftStick.value = new FakeVector();
+        pad.rightStick.value = new FakeVector { x = 1 };
+        scroller.Tick(true, 0.1f);
+        Check(inner.HorizontalWrites == innerHorizontalWrites && outer.HorizontalWrites == 1,
+            "Horizontal nested scrolling should bubble at the inner panel's boundary.");
     }
 
     private static void RunEmptySearchBackoffChecks()
