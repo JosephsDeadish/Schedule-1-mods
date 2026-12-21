@@ -52,8 +52,12 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   A debugger pause, startup/load work, frame limiting, GPU stalls or other
   intentional blocking can resemble a main-thread stall. The signal cannot
   distinguish these causes, sample third-party stacks or prove root cause.
-  S1CORE labels only its own known update sections; third-party callback,
-  Harmony-patch and operation attribution is not implemented.
+  S1CORE labels its own known update sections and, when a mod uses
+  `ControllerActionRegistry`, the last registered action's owner, context and
+  action ID while polling input or invoking its callback. This is only the last
+  known activity, not a sampled stack or proof of root cause. Attribution for
+  arbitrary third-party callbacks, Harmony patches and operations is not
+  implemented.
 - The same report classifies the most recent 6,000 observed frame intervals
   into minor (16.67–<50 ms), major (50–<100 ms), severe (100–<500 ms), freeze
   (500–<1,000 ms), and critical freeze (1,000 ms or more), and reports P95,
@@ -170,7 +174,10 @@ without stopping other actions. Actions can be configured for press, held,
 release, or double-tap triggers; double-tap timing uses elapsed wall-clock time.
 The registry does not create bindings, discover contexts, or adapt keyboard-only
 mods; integrations remain responsible for providing gamepad-aware predicates
-and selecting contexts when game state changes.
+and selecting contexts when game state changes. Its active-action snapshot is
+rebuilt only when registrations or context change, avoiding per-frame LINQ
+allocation; registered owner/context/action IDs are also reported as the
+watchdog's last known activity during their input poll and callback.
 
 When requested with **Log controller input patterns**, S1CORE performs a
 cooperative, cached scan of methods and

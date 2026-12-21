@@ -73,6 +73,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
             ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
         ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
+        ControllerActionRegistry.Shared.SetActivityReporter(
+            activity => mainThreadStallWatchdog?.SetActivity(activity));
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);

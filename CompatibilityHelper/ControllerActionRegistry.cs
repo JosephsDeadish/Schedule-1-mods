@@ -15,6 +15,7 @@ public sealed class ControllerActionRegistry
     private readonly object sync = new();
     private readonly Dictionary<RegistrationKey, Entry> entries = new();
     private Action<string>? warningLogger;
+    private Action<string>? activityReporter;
     private string? activeContext;
     private Entry[] activeEntries = Array.Empty<Entry>();
     private long lastTickTimestamp;
@@ -90,6 +91,12 @@ public sealed class ControllerActionRegistry
             warningLogger = logger;
     }
 
+    internal void SetActivityReporter(Action<string>? reporter)
+    {
+        lock (sync)
+            activityReporter = reporter;
+    }
+
     internal void Tick()
     {
         long now = Stopwatch.GetTimestamp();
@@ -116,16 +123,19 @@ public sealed class ControllerActionRegistry
 
         foreach (Entry entry in activeEntries)
         {
+            Action<string>? reportActivity;
             lock (sync)
             {
                 if (activeContext != context || entry.Faulted
                     || !entries.TryGetValue(entry.Key, out Entry? current)
                     || !ReferenceEquals(current, entry))
                     continue;
+                reportActivity = activityReporter;
             }
 
             try
             {
+                ReportActivity(reportActivity, entry.InputActivity);
                 bool isPressed = entry.IsPressed();
                 bool invoke = false;
                 lock (sync)
@@ -178,7 +188,10 @@ public sealed class ControllerActionRegistry
                 }
 
                 if (invoke)
+                {
+                    ReportActivity(reportActivity, entry.CallbackActivity);
                     entry.Invoke();
+                }
             }
             catch (Exception ex)
             {
@@ -192,6 +205,12 @@ public sealed class ControllerActionRegistry
                     $"Controller action {entry.Key.Owner}/{entry.Key.Context}/{entry.Key.Action} stopped after an error ({ex.GetType().Name}: {ex.Message}).");
             }
         }
+    }
+
+    private static void ReportActivity(Action<string>? reporter, string activity)
+    {
+        try { reporter?.Invoke(activity); }
+        catch { }
     }
 
     private void Remove(Entry entry)
@@ -229,6 +248,8 @@ public sealed class ControllerActionRegistry
             Invoke = invoke;
             Trigger = trigger;
             DoubleTapWindowSeconds = doubleTapWindowSeconds;
+            InputActivity = $"S1CORE controller input poll: {key.Owner}/{key.Context}/{key.Action}";
+            CallbackActivity = $"S1CORE controller callback: {key.Owner}/{key.Context}/{key.Action}";
         }
 
         internal RegistrationKey Key { get; }
@@ -236,6 +257,8 @@ public sealed class ControllerActionRegistry
         internal Action Invoke { get; }
         internal ControllerActionTrigger Trigger { get; }
         internal double DoubleTapWindowSeconds { get; }
+        internal string InputActivity { get; }
+        internal string CallbackActivity { get; }
         internal bool HasSampled { get; set; }
         internal bool WasPressed { get; set; }
         internal bool TapPending { get; set; }

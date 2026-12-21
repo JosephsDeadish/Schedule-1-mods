@@ -74,9 +74,28 @@ internal static class ControllerActionRegistryTests
 
         var allocationRegistry = new ControllerActionRegistry();
         bool allocationPressed = false;
+        var activities = new List<string>();
+        allocationRegistry.SetActivityReporter(activities.Add);
         using IDisposable allocationRegistration = allocationRegistry.Register(
-            "Allocation Fixture", "Phone", "Navigate", () => allocationPressed, () => { });
+            "Allocation Fixture", "Phone", "Navigate",
+            () => allocationPressed,
+            () => allocationPressed = false);
         allocationRegistry.SetActiveContext("Phone");
+        for (int i = 0; i < 10; i++)
+            allocationRegistry.Tick(0.01f);
+        Check(activities.Any(activity => activity.Contains(
+                "controller input poll: Allocation Fixture/Phone/Navigate", StringComparison.Ordinal)),
+            "The freeze watchdog activity must identify the owning mod and action during input polling.");
+        allocationPressed = false;
+        allocationRegistry.Tick(0.01f);
+        allocationPressed = true;
+        allocationRegistry.Tick(0.01f);
+        Check(activities.Any(activity => activity.Contains(
+                "controller callback: Allocation Fixture/Phone/Navigate", StringComparison.Ordinal)),
+            "The freeze watchdog activity must identify the owning mod and action during callback execution.");
+        allocationRegistry.SetActivityReporter(static _ => { });
+        allocationPressed = false;
+        allocationRegistry.Tick(0.01f);
         for (int i = 0; i < 10; i++)
             allocationRegistry.Tick(0.01f);
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
