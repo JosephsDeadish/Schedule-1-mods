@@ -336,6 +336,8 @@ internal sealed class ControllerPhoneScroller
 
     private bool IsPhoneObject(object scrollRect)
     {
+        if (ReadProperty(scrollRect, "isActiveAndEnabled") is not true)
+            return false;
         object? gameObject = ReadProperty(scrollRect, "gameObject");
         if (ReadProperty(gameObject, "activeInHierarchy") is not true)
             return false;

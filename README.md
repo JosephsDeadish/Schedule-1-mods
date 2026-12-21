@@ -101,7 +101,8 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   missing dependency. It neither replaces these frameworks nor validates
   compatibility or applies fixes.
 - Controller-driven vertical scrolling for the selected phone UI panel when a
-  gamepad is connected. When no phone control is selected, D-pad presses step
+  gamepad is connected. Disabled scroll components are excluded, including
+  when choosing among nested or fallback panels. When no phone control is selected, D-pad presses step
   the phone list; when a phone control is selected, D-pad input is left to the
   game's UI navigation instead of also shifting the list, including while a
   stick is scrolling. The right stick scrolls continuously by default; the

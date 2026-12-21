@@ -93,6 +93,8 @@ namespace UnityEngine.UI
     {
         private float position = 0.5f;
         public UnityEngine.GameObject gameObject { get; } = new();
+        public bool enabled { get; set; } = true;
+        public bool isActiveAndEnabled => enabled && gameObject.activeInHierarchy;
         public bool vertical { get; set; } = true;
         public int Writes { get; private set; }
         public bool ThrowOnWrite { get; set; }

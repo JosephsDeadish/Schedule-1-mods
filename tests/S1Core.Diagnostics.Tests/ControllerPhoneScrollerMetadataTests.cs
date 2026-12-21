@@ -16,6 +16,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         try
         {
             RunSelectedHierarchyChecks();
+            RunDisabledScrollRectChecks();
             RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
             RunDpadRepeatChecks();
@@ -214,6 +215,47 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.38f) < 0.0001f,
             "D-pad input must still scroll a phone list when no phone control is selected.");
+    }
+
+    private static void RunDisabledScrollRectChecks()
+    {
+        var pad = new Gamepad();
+        pad.rightStick.value = new FakeVector { y = 1 };
+        Gamepad.current = pad;
+        UnityEngine.Object.ThrowOnSearch = false;
+        UnityEngine.Object.SearchCount = 0;
+        var outer = new UnityEngine.UI.ScrollRect();
+        var inner = new UnityEngine.UI.ScrollRect { enabled = false };
+        outer.gameObject.transform.Component = outer;
+        inner.gameObject.transform.Component = inner;
+        inner.gameObject.transform.parent = outer.gameObject.transform;
+        var selected = new UnityEngine.GameObject();
+        selected.transform.parent = inner.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new() { currentSelectedGameObject = selected };
+        UnityEngine.Object.Objects = new object[] { outer, inner };
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(inner.Writes == 0 && outer.Writes == 1 && UnityEngine.Object.SearchCount == 0,
+            "A disabled selected nested ScrollRect must be skipped in favor of its enabled ancestor.");
+        inner.enabled = true;
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(inner.Writes == 1 && outer.Writes == 1,
+            "Re-enabling the nested ScrollRect must restore nearest-ancestor scrolling.");
+
+        UnityEngine.EventSystems.EventSystem.current = null;
+        inner.enabled = false;
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(outer.Writes == 2 && inner.Writes == 1 && UnityEngine.Object.SearchCount == 1,
+            "A disabled fallback ScrollRect must not make an otherwise unique active list ambiguous.");
+        inner.enabled = true;
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(outer.Writes == 2 && inner.Writes == 1 && UnityEngine.Object.SearchCount == 1,
+            "A cached fallback must immediately become ambiguous when another list is enabled.");
+        outer.enabled = false;
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(outer.Writes == 2 && inner.Writes == 2 && UnityEngine.Object.SearchCount == 1,
+            "A cached fallback must honor live component enable changes without rescanning.");
     }
 
     private static void RunDpadRepeatChecks()
