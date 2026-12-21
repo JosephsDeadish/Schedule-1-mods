@@ -50,7 +50,7 @@ internal sealed class ControllerPhoneScroller
             objectSearchType ?? typeResolver("UnityEngine.Object", "UnityEngine.CoreModule")));
     }
 
-    internal void Tick(bool enabled, float deltaTime)
+    internal void Tick(bool enabled, float deltaTime, bool leftStickScrolling = true)
     {
         if (!enabled)
         {
@@ -83,7 +83,7 @@ internal sealed class ControllerPhoneScroller
                 return;
             }
 
-            ReadScrollInput(gamepad, out float stickY, out bool upPressed, out bool downPressed);
+            ReadScrollInput(gamepad, leftStickScrolling, out float stickY, out bool upPressed, out bool downPressed);
             if (!ControllerScrollMath.HasVerticalInput(stickY, upPressed, downPressed))
             {
                 EndVerticalInput();
@@ -269,6 +269,7 @@ internal sealed class ControllerPhoneScroller
 
     private void ReadScrollInput(
         object gamepad,
+        bool leftStickScrolling,
         out float stickY,
         out bool upPressed,
         out bool downPressed)
@@ -276,8 +277,8 @@ internal sealed class ControllerPhoneScroller
         object? dpad = ReadProperty(gamepad, "dpad");
         upPressed = ReadPressed(ReadProperty(dpad, "up"));
         downPressed = ReadPressed(ReadProperty(dpad, "down"));
-        float leftStickY = ReadStickY(ReadProperty(gamepad, "leftStick"));
         float rightStickY = ReadStickY(ReadProperty(gamepad, "rightStick"));
+        float leftStickY = leftStickScrolling ? ReadStickY(ReadProperty(gamepad, "leftStick")) : 0f;
         stickY = Math.Abs(rightStickY) > Math.Abs(leftStickY) ? rightStickY : leftStickY;
     }
 

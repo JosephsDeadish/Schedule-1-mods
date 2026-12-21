@@ -18,6 +18,7 @@ internal static class ControllerPhoneScrollerMetadataTests
             RunSelectedHierarchyChecks();
             RunDpadFallbackChecks();
             RunStickChecks();
+            RunSeparatedStickChecks();
             RunAccessorChecks();
             RunEmptySearchBackoffChecks();
             RunSearchDiagnosticsChecks();
@@ -235,6 +236,35 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(rect.Writes == 2 && Math.Abs(rect.verticalNormalizedPosition - 0.425f) < 0.0001f,
             "The left stick must continue to scroll when it is the active stick.");
+    }
+
+    private static void RunSeparatedStickChecks()
+    {
+        var pad = new Gamepad();
+        Gamepad.current = pad;
+        var rect = new UnityEngine.UI.ScrollRect();
+        rect.gameObject.transform.Component = rect;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = rect.gameObject
+        };
+        UnityEngine.Object.SearchCount = 0;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        pad.leftStick.value = new FakeVector { y = 1 };
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(rect.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+            "Left-stick navigation must not scroll or search for a phone list when compatibility scrolling is disabled.");
+        pad.rightStick.value = new FakeVector { y = -0.5f };
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.425f) < 0.0001f,
+            "Right-stick scrolling must work even when the left stick is deflected more strongly.");
+        pad.rightStick.value = new FakeVector();
+        scroller.Tick(true, 0.1f, leftStickScrolling: true);
+        Check(rect.Writes == 2 && Math.Abs(rect.verticalNormalizedPosition - 0.575f) < 0.0001f,
+            "The compatibility setting must restore left-stick phone scrolling.");
+        scroller.Tick(true, 0.1f, leftStickScrolling: false);
+        Check(rect.Writes == 2, "Disabling compatibility scrolling must stop left-stick scrolling immediately.");
     }
 
     private static void RunAccessorChecks()

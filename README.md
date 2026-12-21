@@ -104,10 +104,11 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   gamepad is connected. When no phone control is selected, D-pad presses step
   the phone list; when a phone control is selected, D-pad input is left to the
   game's UI navigation instead of also shifting the list, including while a
-  stick is scrolling. The left
-  or right stick scrolls it continuously, using the stick with the stronger
-  vertical deflection when both are moved. The setting is on by default and can
-  be disabled. Other mod authors can also use the dependency-free controller
+  stick is scrolling. The right stick scrolls continuously by default; the
+  separate **Allow left stick phone scrolling** setting restores the previous
+  either-stick behavior and selects the stronger vertical deflection. It is off
+  by default to avoid interfering with native left-stick navigation. Phone
+  scrolling itself is on by default and can be disabled. Other mod authors can also use the dependency-free controller
   interop API to detect a connected gamepad, poll existing Unity Input System
   actions, and retrieve binding display text for a control scheme.
 - Settings are stored through MelonPreferences in
@@ -582,7 +583,8 @@ whether phone scrolling or controller navigation is working.
 
 The controller API in this build is an integration surface for mods that
 explicitly use Unity Input System actions. S1CORE now also scrolls the active
-phone `ScrollRect` with either analog stick and uses D-pad scrolling only when
+phone `ScrollRect` with the right stick (or either stick if compatibility
+scrolling is enabled) and uses D-pad scrolling only when
 no phone control is selected. With a selected phone control, D-pad input is
 delegated to the game's UI navigation to avoid an extra scroll moving items
 out from under focus. S1CORE does not select or click phone icons, repair
