@@ -341,9 +341,15 @@ internal static class OnFootBodyViewRuntime
     private static readonly ConcurrentDictionary<Type, string> DialogueOpenMembers = new();
     // Bindings are immutable snapshots; a weak cache neither retargets restoration nor retains old scene objects.
     private static WeakReference<RuntimeBinding>? lastBinding;
+    private static volatile bool gameplaySceneLoaded;
+
+    internal static void SetGameplaySceneLoaded(bool loaded) => gameplaySceneLoaded = loaded;
 
     internal static OnFootBodyViewBinding? Capture()
     {
+        if (!gameplaySceneLoaded)
+            return null;
+
         Type playerType = FindGameType(PlayerTypeNames);
         object? player = ReadMember(playerType, null, "Local", isStatic: true);
         if (player == null)

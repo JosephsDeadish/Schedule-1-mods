@@ -8,12 +8,23 @@ internal static class OnFootBodyViewRuntimeTests
 {
     internal static void Run()
     {
-        LateTypeLookup();
-        MissingMembersFailClosed();
-        LiveCaptureAndMetadata();
-        ReuseAndLiveGates();
-        CollectedCachePreservesOwnerEquality();
-        ReplacementAndHandoff();
+        OnFootBodyViewRuntime.SetGameplaySceneLoaded(false);
+        Check(OnFootBodyViewRuntime.Capture() == null,
+            "The first-person body view must not capture or mutate a player in the menu.");
+        OnFootBodyViewRuntime.SetGameplaySceneLoaded(true);
+        try
+        {
+            LateTypeLookup();
+            MissingMembersFailClosed();
+            LiveCaptureAndMetadata();
+            ReuseAndLiveGates();
+            CollectedCachePreservesOwnerEquality();
+            ReplacementAndHandoff();
+        }
+        finally
+        {
+            OnFootBodyViewRuntime.SetGameplaySceneLoaded(false);
+        }
         Console.WriteLine("On-foot body view runtime metadata checks passed.");
     }
 

@@ -5,15 +5,7 @@ internal static class FirstPersonSelfImpactGuardTests
     internal static void Run()
     {
         Check(FirstPersonSelfImpactGuardMath.ShouldSuppress(true, true, true),
-            "The local player must not receive their own blunt melee impact while body view is active.");
-        Check(FirstPersonSelfImpactGuardMath.ShouldSuppress(true, true, true),
-            "The local player must not receive their own sharp melee impact while body view is active.");
-        Check(FirstPersonSelfImpactGuardMath.ShouldSuppress(true, true, true),
-            "The local player must not receive their own wooden blunt melee impact while body view is active.");
-        Check(FirstPersonSelfImpactGuardMath.ShouldSuppress(true, true, true),
-            "The local player must not receive their own wooden sharp melee impact while body view is active.");
-        Check(FirstPersonSelfImpactGuardMath.ShouldSuppress(true, true, true),
-            "The local player must not receive their own explosion or other self-originated impact while body view is active.");
+            "All self-originated impact types must be suppressed while body view is active.");
         Check(!FirstPersonSelfImpactGuardMath.ShouldSuppress(false, true, true),
             "Self-impact handling must remain unchanged when body view is inactive.");
         Check(!FirstPersonSelfImpactGuardMath.ShouldSuppress(true, false, true),

@@ -330,7 +330,9 @@ off by default. Two camera offset settings are available with it:
 **First-person camera forward offset (cm)**, each clamped to -25 through 25 cm
 and defaulting to zero. Offsets are applied relative to the rendered camera's
 current up/forward directions after `PlayerCamera.LateUpdate`, only while
-S1CORE owns the eligible on-foot body view. This follows the game's per-frame
+S1CORE owns the eligible on-foot body view in the loaded `Main` gameplay
+scene. Enabling the preference in the menu does not acquire or alter the
+player/camera until gameplay loads. This follows the game's per-frame
 camera update rather than accumulating position changes. A camera postfix may
 conflict with other camera mods or affect collision and aiming; these controls
 have not been validated in-game.

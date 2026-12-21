@@ -487,11 +487,14 @@ public sealed class CompatibilityHelperMod : MelonMod
         onFootBodyView?.Reset();
         localHeldItemVisibility?.Restore();
         OnFootBodyViewVehicleHandoff.Clear();
+        OnFootBodyViewRuntime.SetGameplaySceneLoaded(false);
         RestoreCap();
     }
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        OnFootBodyViewRuntime.SetGameplaySceneLoaded(
+            string.Equals(sceneName, "Main", StringComparison.Ordinal));
         onFootBodyView?.Reset();
         localHeldItemVisibility?.Restore();
 
