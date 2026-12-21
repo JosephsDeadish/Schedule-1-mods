@@ -13,11 +13,12 @@ internal static class ChassisControllerHazardLights
         new(() => FindType("ScheduleOne.GameInput", "Il2CppScheduleOne.GameInput"));
     private static readonly AssemblyAwareCache<Type> ChassisApiType =
         new(() => FindType("Chassis.Api.ChassisApi"));
-    private static readonly ConcurrentDictionary<Type, GamepadAccessors> GamepadAccessorsByType = new();
+    private static readonly ConcurrentDictionary<(Type Type, string ControlName), GamepadAccessorsResult>
+        GamepadAccessorsByTypeAndControl = new();
     private static Action<string>? logger;
     private static bool warningLogged;
 
-    internal static void Tick(bool enabled, Action<string> warningLogger)
+    internal static void Tick(bool enabled, string buttonControlName, Action<string> warningLogger)
     {
         logger = warningLogger;
         if (!enabled)
@@ -31,10 +32,21 @@ internal static class ChassisControllerHazardLights
             if (gamepad == null)
                 return;
 
-            GamepadAccessors accessors = GamepadAccessorsByType.GetOrAdd(
-                gamepad.GetType(), ResolveGamepadAccessors);
-            object? shoulder = accessors.LeftShoulder.GetValue(gamepad);
-            if (shoulder == null || accessors.WasPressedThisFrame.GetValue(shoulder) is not true)
+            if (!ChassisGamepadControlPolicy.IsValidControlName(buttonControlName))
+            {
+                WarnOnce("Chassis controller hazard button must be a public Gamepad control name such as buttonWest or leftShoulder.");
+                return;
+            }
+
+            GamepadAccessorsResult result = GamepadAccessorsByTypeAndControl.GetOrAdd(
+                (gamepad.GetType(), buttonControlName), key => ResolveGamepadAccessors(key.Type, key.ControlName));
+            if (result.Accessors == null)
+            {
+                WarnOnce($"Chassis controller hazard lights cannot read Gamepad control '{buttonControlName}'.");
+                return;
+            }
+            object? shoulder = result.Accessors.Button.GetValue(gamepad);
+            if (shoulder == null || result.Accessors.WasPressedThisFrame.GetValue(shoulder) is not true)
                 return;
 
             Type? gameInputType = GameInputType.Value;
@@ -114,14 +126,23 @@ internal static class ChassisControllerHazardLights
         }
     }
 
-    private static GamepadAccessors ResolveGamepadAccessors(Type type)
+    private static GamepadAccessorsResult ResolveGamepadAccessors(Type type, string controlName)
     {
-        PropertyInfo leftShoulder = type.GetProperty("leftShoulder", BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new MissingMemberException(type.FullName, "leftShoulder");
-        PropertyInfo wasPressedThisFrame = leftShoulder.PropertyType.GetProperty(
-                "wasPressedThisFrame", BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new MissingMemberException(leftShoulder.PropertyType.FullName, "wasPressedThisFrame");
-        return new GamepadAccessors(leftShoulder, wasPressedThisFrame);
+        try
+        {
+            PropertyInfo button = type.GetProperty(controlName, BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new MissingMemberException(type.FullName, controlName);
+            PropertyInfo wasPressedThisFrame = button.PropertyType.GetProperty(
+                    "wasPressedThisFrame", BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new MissingMemberException(button.PropertyType.FullName, "wasPressedThisFrame");
+            if (button.GetMethod == null || wasPressedThisFrame.PropertyType != typeof(bool))
+                throw new MissingMemberException(type.FullName, $"{controlName}.wasPressedThisFrame");
+            return new GamepadAccessorsResult(new GamepadAccessors(button, wasPressedThisFrame));
+        }
+        catch
+        {
+            return new GamepadAccessorsResult(null);
+        }
     }
 
     private static object? GetComponent(object instance, Type componentType)
@@ -161,5 +182,6 @@ internal static class ChassisControllerHazardLights
         logger?.Invoke(message);
     }
 
-    private sealed record GamepadAccessors(PropertyInfo LeftShoulder, PropertyInfo WasPressedThisFrame);
+    private sealed record GamepadAccessors(PropertyInfo Button, PropertyInfo WasPressedThisFrame);
+    private sealed record GamepadAccessorsResult(GamepadAccessors? Accessors);
 }

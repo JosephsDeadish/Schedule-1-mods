@@ -23,6 +23,7 @@
     <Compile Include="../../CompatibilityHelper/FirstPersonFacialRendererPolicy.cs" Link="FirstPersonFacialRendererPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ChassisControllerHornPolicy.cs" Link="ChassisControllerHornPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ChassisControllerHazardPolicy.cs" Link="ChassisControllerHazardPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/ChassisGamepadControlPolicy.cs" Link="ChassisGamepadControlPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/SimpleCallControllerPolicy.cs" Link="SimpleCallControllerPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerInputPatternScanner.cs" Link="ControllerInputPatternScanner.cs" />
     <Compile Include="../../CompatibilityHelper/ExpansionLandmarkMarkers.cs" Link="ExpansionLandmarkMarkers.cs" />

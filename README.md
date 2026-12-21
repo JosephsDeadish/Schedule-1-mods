@@ -449,21 +449,28 @@ or proof of the root cause.
 ### Chassis controller and performance settings
 
 The optional **Chassis controller horn** setting maps Xbox `X` /
-PlayStation `Square` (Unity Input System `buttonWest`) to Chassis' public
+PlayStation `Square` (Unity Input System `buttonWest` by default) to Chassis' public
 `ChassisApi.Honk` action. It is off by default, fires once per press, and only
 acts while the local player is the driver's seat occupant, vehicle input is
 accepted, and the game is not in text-entry mode. This intentionally uses
 Chassis' public one-shot horn API rather than emulating its private held-horn
 state; holding the button does not produce a continuous horn. The adapter only
 supports Chassis versions exposing the verified `Chassis.Api.ChassisApi.Honk`
-signature.
+signature. Change `[S1CORE] ControllerChassisHornButton` in
+`UserData/MelonPreferences.cfg` to another public Unity `Gamepad` control
+property such as `buttonNorth`, `start`, or `rightShoulder` if the default
+conflicts with a game binding.
 
 The optional **Chassis controller hazard lights** setting maps Xbox `LB` /
-PlayStation `L1` to Chassis' public `ChassisApi.Indicator` and
+PlayStation `L1` (`leftShoulder` by default) to Chassis' public `ChassisApi.Indicator` and
 `ChassisApi.SetIndicator` APIs. It toggles hazard lights on a press and is off
 by default. It acts only for the local driver's vehicle when that vehicle
 accepts input and the game is not in text-entry mode. Choose a free button;
 this may conflict with a separately configured Chassis controller binding.
+Change `[S1CORE] ControllerChassisHazardButton` to a public Unity `Gamepad`
+control property to choose a different button. These are control property
+names, not Input System paths. Both adapters cache reflection accessors per
+gamepad type/control and retain their prior defaults.
 This adapter was checked against
 [Chassis commit `ee90e5f`](https://github.com/DooDesch-Mods/ScheduleOne-Chassis/tree/ee90e5f032a49965445d7d6627bd538dd81bf117);
 other versions and in-game/multiplayer behavior have not been tested.

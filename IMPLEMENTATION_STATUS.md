@@ -2,8 +2,8 @@
 
 This checklist is a handoff, not a completion claim. “Implemented” means code
 exists; it does not mean the feature has been verified in Schedule I. Current
-source baseline: `f393b68` plus the changes recorded in this development
-session.
+source baseline begins at `f393b68`; later scoped improvements are tracked
+below.
 
 ## Build and dependencies
 
@@ -69,6 +69,9 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
   registrations.
 - [x] **Implemented, opt-in and narrow:** Chassis horn/hazard, SimpleCall call,
   and Inkubator preview rotation adapters.
+- [x] **Implemented:** Chassis horn and hazard button controls can be selected
+  by public Unity `Gamepad` property name; current defaults remain `buttonWest`
+  and `leftShoulder`. Accessors are cached for each gamepad type/control pair.
 - [ ] **Not implemented:** general automatic controller remapping, glyph
   switching, virtual cursor, arbitrary mod-action adapters, comprehensive
   gameplay/menu input suppression, and integrations for Based, Fortify Your
