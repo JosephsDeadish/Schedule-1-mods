@@ -265,6 +265,22 @@ internal static class ControllerInputPatternScanner
             return "uGUI drag handler";
         if (name == "UnityEngine.EventSystems.IScrollHandler")
             return "uGUI scroll handler";
+        if (name == "UnityEngine.EventSystems.IBeginDragHandler")
+            return "uGUI begin-drag handler";
+        if (name == "UnityEngine.EventSystems.IEndDragHandler")
+            return "uGUI end-drag handler";
+        if (name == "UnityEngine.EventSystems.IDropHandler")
+            return "uGUI drop handler";
+        if (name == "UnityEngine.EventSystems.ISelectHandler")
+            return "uGUI select handler";
+        if (name == "UnityEngine.EventSystems.IDeselectHandler")
+            return "uGUI deselect handler";
+        if (name == "UnityEngine.EventSystems.IMoveHandler")
+            return "uGUI move/navigation handler";
+        if (name == "UnityEngine.EventSystems.ISubmitHandler")
+            return "uGUI submit handler";
+        if (name == "UnityEngine.EventSystems.ICancelHandler")
+            return "uGUI cancel handler";
         if (name == "UnityEngine.UI.Selectable")
             return "uGUI selectable/navigation";
         if (name == "UnityEngine.InputSystem.Keyboard"
@@ -284,6 +300,14 @@ internal static class ControllerInputPatternScanner
             "UnityEngine.EventSystems.IPointerClickHandler" => "uGUI pointer-click handler",
             "UnityEngine.EventSystems.IDragHandler" => "uGUI drag handler",
             "UnityEngine.EventSystems.IScrollHandler" => "uGUI scroll handler",
+            "UnityEngine.EventSystems.IBeginDragHandler" => "uGUI begin-drag handler",
+            "UnityEngine.EventSystems.IEndDragHandler" => "uGUI end-drag handler",
+            "UnityEngine.EventSystems.IDropHandler" => "uGUI drop handler",
+            "UnityEngine.EventSystems.ISelectHandler" => "uGUI select handler",
+            "UnityEngine.EventSystems.IDeselectHandler" => "uGUI deselect handler",
+            "UnityEngine.EventSystems.IMoveHandler" => "uGUI move/navigation handler",
+            "UnityEngine.EventSystems.ISubmitHandler" => "uGUI submit handler",
+            "UnityEngine.EventSystems.ICancelHandler" => "uGUI cancel handler",
             _ => null
         };
 

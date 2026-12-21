@@ -40,6 +40,21 @@ internal static class ControllerInputPatternScannerTests
                 .GetProperty(nameof(UnityEngine.UI.Selectable.navigation))!.GetMethod!)
                 == "uGUI selectable navigation",
             "The scanner must recognize EventTrigger, Button.onClick and Selectable.navigation.");
+        var uiHandlerPatterns = new Dictionary<Type, string>
+        {
+            [typeof(UnityEngine.EventSystems.IBeginDragHandler)] = "uGUI begin-drag handler",
+            [typeof(UnityEngine.EventSystems.IDragHandler)] = "uGUI drag handler",
+            [typeof(UnityEngine.EventSystems.IEndDragHandler)] = "uGUI end-drag handler",
+            [typeof(UnityEngine.EventSystems.IDropHandler)] = "uGUI drop handler",
+            [typeof(UnityEngine.EventSystems.ISelectHandler)] = "uGUI select handler",
+            [typeof(UnityEngine.EventSystems.IDeselectHandler)] = "uGUI deselect handler",
+            [typeof(UnityEngine.EventSystems.IMoveHandler)] = "uGUI move/navigation handler",
+            [typeof(UnityEngine.EventSystems.ISubmitHandler)] = "uGUI submit handler",
+            [typeof(UnityEngine.EventSystems.ICancelHandler)] = "uGUI cancel handler"
+        };
+        foreach (var (type, pattern) in uiHandlerPatterns)
+            Check(ControllerInputPatternScanner.ClassifyTypeReference(type) == pattern,
+                $"The scanner must recognize {type.Name}.");
 
         object?[] inventory = ControllerInputPatternScanner.Scan(new[]
         {
@@ -53,6 +68,9 @@ internal static class ControllerInputPatternScannerTests
             && inventory.OfType<ControllerInputFinding>().Any(finding =>
                 finding.TypeName == typeof(KeyboardOnlyModFixture).FullName
                 && finding.Pattern == "uGUI pointer-click handler")
+            && inventory.OfType<ControllerInputFinding>().Any(finding =>
+                finding.TypeName == typeof(KeyboardOnlyModFixture).FullName
+                && finding.Pattern == "uGUI move/navigation handler")
             && inventory.Last() is ControllerPatternScanComplete,
             "The inventory must attribute input and UI findings to their owning registered mod and complete.");
         Console.WriteLine("Controller input pattern scanner checks passed.");
@@ -65,7 +83,9 @@ internal static class ControllerInputPatternScannerTests
     }
 }
 
-internal sealed class KeyboardOnlyModFixture : UnityEngine.EventSystems.IPointerClickHandler
+internal sealed class KeyboardOnlyModFixture :
+    UnityEngine.EventSystems.IPointerClickHandler,
+    UnityEngine.EventSystems.IMoveHandler
 {
     public static bool Update(UnityEngine.KeyCode key)
         => UnityEngine.Input.GetKey(key)

@@ -115,8 +115,16 @@ namespace UnityEngine.EventSystems
     public sealed class EventTrigger { }
 
     public interface IPointerClickHandler { }
+    public interface IBeginDragHandler { }
     public interface IDragHandler { }
+    public interface IEndDragHandler { }
+    public interface IDropHandler { }
     public interface IScrollHandler { }
+    public interface ISelectHandler { }
+    public interface IDeselectHandler { }
+    public interface IMoveHandler { }
+    public interface ISubmitHandler { }
+    public interface ICancelHandler { }
 
     public sealed class EventSystem
     {

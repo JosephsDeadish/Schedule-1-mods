@@ -175,8 +175,8 @@ and selecting contexts when game state changes.
 At startup S1CORE also performs a cooperative, cached scan of methods and
 metadata in registered MelonLoader mod/plugin assemblies for common legacy
 Unity keyboard/mouse calls, Input System devices/actions, `KeyCode` bindings,
-and selected uGUI button, event-trigger, selectable, and pointer/drag/scroll
-handler patterns. Use **Log controller input patterns** to report findings
+and selected uGUI button, event-trigger, selectable, pointer/drag/drop/scroll,
+focus-navigation, submit, and cancel handler patterns. Use **Log controller input patterns** to report findings
 with their owning registered mod, declaring type, member, and detected pattern.
 This is a heuristic inventory, not proof that an action is unsupported: it
 doesn't infer runtime context, discover arbitrary unregistered assemblies,
