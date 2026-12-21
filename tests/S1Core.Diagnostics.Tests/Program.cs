@@ -405,6 +405,7 @@ FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
 ControllerActionRegistryTests.Run();
 FirstPersonSelfImpactGuardTests.Run();
+FirstPersonRendererDiagnosticTests.Run();
 ChassisControllerHornTests.Run();
 ChassisControllerHazardTests.Run();
 SimpleCallControllerTests.Run();

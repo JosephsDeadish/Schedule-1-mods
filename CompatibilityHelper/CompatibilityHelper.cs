@@ -215,6 +215,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log compatibility frameworks", "Report", LogCompatibilityFrameworks);
         SettingsMenuIntegration.Button(ModName, "Log controller input patterns", "Report", LogControllerInputPatterns);
+        SettingsMenuIntegration.Button(ModName, "Log first-person renderers", "Report",
+            () => FirstPersonRendererDiagnostics.Report(message => LoggerInstance.Msg(message)));
         SettingsMenuIntegration.Button(ModName, "Log overlapping Harmony patches", "Scan", LogOverlappingPatches);
         SettingsMenuIntegration.Button(ModName, "Log duplicate Harmony patches", "Scan", LogDuplicatePatches);
         SettingsMenuIntegration.Button(ModName, "Log all Harmony patches", "Snapshot", LogPatchSnapshot);

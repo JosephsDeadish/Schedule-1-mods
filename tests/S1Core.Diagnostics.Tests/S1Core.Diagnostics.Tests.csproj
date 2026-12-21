@@ -28,6 +28,7 @@
     <Compile Include="../../CompatibilityHelper/InkubatorRotationMath.cs" Link="InkubatorRotationMath.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonCameraOffsetMath.cs" Link="FirstPersonCameraOffsetMath.cs" />
+    <Compile Include="../../CompatibilityHelper/FirstPersonRendererDiagnostics.cs" Link="FirstPersonRendererDiagnostics.cs" />
     <Compile Include="../../CompatibilityHelper/LocalHeldItemVisibility.cs" Link="LocalHeldItemVisibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerPhoneScroller.cs" Link="ControllerPhoneScroller.cs" />
     <Compile Include="../../CompatibilityHelper/OnFootBodyView.cs" Link="OnFootBodyView.cs" />
