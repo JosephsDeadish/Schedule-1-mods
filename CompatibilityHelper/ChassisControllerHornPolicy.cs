@@ -9,12 +9,14 @@ internal static class ChassisControllerHornPolicy
         bool vehiclePresent,
         bool localPlayerIsDriver,
         bool acceptsInput,
-        bool isTyping)
+        bool isTyping,
+        bool inputConsumedByConflictingAction = false)
         => enabled
             && buttonPressedThisFrame
             && playerIsLocal
             && vehiclePresent
             && localPlayerIsDriver
             && acceptsInput
-            && !isTyping;
+            && !isTyping
+            && !inputConsumedByConflictingAction;
 }

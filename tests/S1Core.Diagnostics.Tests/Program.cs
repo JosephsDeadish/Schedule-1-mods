@@ -416,7 +416,7 @@ FirstPersonSelfImpactGuardTests.Run();
 FirstPersonRendererDiagnosticTests.Run();
 ChassisControllerHornTests.Run();
 ChassisControllerHazardTests.Run();
-ChassisGamepadControlPolicyTests.Run();
+GamepadControlNamePolicyTests.Run();
 SimpleCallControllerTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();

@@ -18,10 +18,14 @@ internal static class ChassisControllerHorn
     private static Action<string>? logger;
     private static bool warningLogged;
 
-    internal static void Tick(bool enabled, string buttonControlName, Action<string> warningLogger)
+    internal static void Tick(
+        bool enabled,
+        string buttonControlName,
+        bool inputConsumedByConflictingAction,
+        Action<string> warningLogger)
     {
         logger = warningLogger;
-        if (!enabled)
+        if (!enabled || inputConsumedByConflictingAction)
             return;
 
         try
@@ -32,7 +36,7 @@ internal static class ChassisControllerHorn
             if (gamepad == null)
                 return;
 
-            if (!ChassisGamepadControlPolicy.IsValidControlName(buttonControlName))
+            if (!GamepadControlNamePolicy.IsValidControlName(buttonControlName))
             {
                 WarnOnce("Chassis controller horn button must be a public Gamepad control name such as buttonWest or leftShoulder.");
                 return;

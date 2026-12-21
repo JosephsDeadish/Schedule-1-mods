@@ -32,7 +32,7 @@ internal static class ChassisControllerHazardLights
             if (gamepad == null)
                 return;
 
-            if (!ChassisGamepadControlPolicy.IsValidControlName(buttonControlName))
+            if (!GamepadControlNamePolicy.IsValidControlName(buttonControlName))
             {
                 WarnOnce("Chassis controller hazard button must be a public Gamepad control name such as buttonWest or leftShoulder.");
                 return;

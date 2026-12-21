@@ -30,6 +30,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<string> controllerChassisHornButton = null!;
     private MelonPreferences_Entry<string> controllerChassisHazardButton = null!;
     private MelonPreferences_Entry<bool> controllerSimpleCall = null!;
+    private MelonPreferences_Entry<string> controllerSimpleCallButton = null!;
     private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
     private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
     private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
@@ -121,6 +122,9 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Public Unity Input System Gamepad property name. Default leftShoulder (Xbox LB / PlayStation L1).");
         controllerSimpleCall = CreatePreference(preferences, legacyPreferences, "ControllerSimpleCall", false,
             "SimpleCall controller action", "Use the Xbox X / PlayStation Square button to call the selected dealer while SimpleCall's button is active.");
+        controllerSimpleCallButton = preferences.CreateEntry("ControllerSimpleCallButton", "buttonWest",
+            "SimpleCall gamepad control",
+            "Public Unity Input System Gamepad property name. Default buttonWest; configure separately from Chassis horn if both are enabled.");
         diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
             "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
         onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
@@ -229,6 +233,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", controllerInkubatorRotation);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", controllerChassisHorn);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", controllerChassisHazard);
+        SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", controllerSimpleCall);
         SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
         SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
         SettingsMenuIntegration.Slider(ModName, "First-person camera height offset (cm)", firstPersonCameraVerticalOffset, -25, 25);
@@ -279,11 +284,15 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void UpdateCore()
     {
         ExpansionMapMarkers.Tick();
-        ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
-            message => LoggerInstance.Warning(message));
         ChassisControllerHazardLights.Tick(controllerChassisHazard.Value, controllerChassisHazardButton.Value,
             message => LoggerInstance.Warning(message));
-        SimpleCallController.Tick(controllerSimpleCall.Value,
+        bool simpleCallActionTriggered = SimpleCallController.Tick(controllerSimpleCall.Value,
+            controllerSimpleCallButton.Value,
+            message => LoggerInstance.Warning(message));
+        bool sharedSimpleCallHornButton = simpleCallActionTriggered
+            && string.Equals(controllerSimpleCallButton.Value, controllerChassisHornButton.Value, StringComparison.Ordinal);
+        ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
+            sharedSimpleCallHornButton,
             message => LoggerInstance.Warning(message));
         InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
         if (controllerInkubatorRotation.Value)

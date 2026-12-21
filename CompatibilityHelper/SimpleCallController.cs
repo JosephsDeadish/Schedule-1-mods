@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Collections.Concurrent;
 
 namespace CompatibilityHelper;
 
@@ -15,33 +16,47 @@ internal static class SimpleCallController
         new(() => FindType("ScheduleOne.GameInput", "Il2CppScheduleOne.GameInput"));
     private static readonly AssemblyAwareCache<Type> CallControllerType =
         new(() => FindType("SimpleCall.Controllers.DealerCallController"));
+    private static readonly ConcurrentDictionary<(Type Type, string ControlName), GamepadButtonAccessorsResult>
+        GamepadButtonAccessorsByTypeAndControl = new();
     private static Action<string>? logger;
     private static bool warningLogged;
 
-    internal static void Tick(bool enabled, Action<string> warningLogger)
+    internal static bool Tick(bool enabled, string buttonControlName, Action<string> warningLogger)
     {
         logger = warningLogger;
         if (!enabled)
-            return;
+            return false;
 
         try
         {
             Type? gamepadType = GamepadType.Value;
             object? gamepad = gamepadType?.GetProperty("current", PublicStatic)?.GetValue(null);
             if (gamepad == null)
-                return;
+                return false;
 
-            PropertyInfo buttonWest = gamepad.GetType().GetProperty("buttonWest", PublicInstance)
-                ?? throw new MissingMemberException(gamepad.GetType().FullName, "buttonWest");
-            object? button = buttonWest.GetValue(gamepad);
+            if (!GamepadControlNamePolicy.IsValidControlName(buttonControlName))
+            {
+                WarnOnce("SimpleCall controller button must be a public Gamepad control name such as buttonWest or leftShoulder.");
+                return false;
+            }
+
+            GamepadButtonAccessorsResult accessors = GamepadButtonAccessorsByTypeAndControl.GetOrAdd(
+                (gamepad.GetType(), buttonControlName),
+                key => ResolveGamepadButtonAccessors(key.Type, key.ControlName));
+            if (accessors.Button == null)
+            {
+                WarnOnce($"SimpleCall controller cannot read Gamepad control '{buttonControlName}'.");
+                return false;
+            }
+            object? button = accessors.Button.GetValue(gamepad);
             if (button == null
-                || button.GetType().GetProperty("wasPressedThisFrame", PublicInstance)?.GetValue(button) is not true)
-                return;
+                || accessors.WasPressedThisFrame!.GetValue(button) is not true)
+                return false;
 
             Type? gameInputType = GameInputType.Value;
             if (gameInputType == null
                 || OnFootBodyViewRuntime.ReadMember(gameInputType, null, "IsTyping", isStatic: true) is not false)
-                return;
+                return false;
 
             Type? gameObjectType = GameObjectType.Value;
             MethodInfo? find = gameObjectType?.GetMethod(
@@ -55,7 +70,7 @@ internal static class SimpleCallController
                     buttonPressedThisFrame: true,
                     callButtonActive,
                     isTyping: false))
-                return;
+                return false;
 
             Type? callControllerType = CallControllerType.Value;
             MethodInfo[] candidates = callControllerType?.GetMethods(PublicStatic)
@@ -66,14 +81,34 @@ internal static class SimpleCallController
             if (candidates.Length != 1)
             {
                 WarnOnce("SimpleCall controller action skipped because its public CallDealerToPlayer API was not recognized.");
-                return;
+                return false;
             }
 
             candidates[0].Invoke(null, null);
+            return true;
         }
         catch (Exception ex)
         {
             WarnOnce($"SimpleCall controller action stopped after an API check failed ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    private static GamepadButtonAccessorsResult ResolveGamepadButtonAccessors(Type type, string controlName)
+    {
+        try
+        {
+            PropertyInfo button = type.GetProperty(controlName, PublicInstance)
+                ?? throw new MissingMemberException(type.FullName, controlName);
+            PropertyInfo pressed = button.PropertyType.GetProperty("wasPressedThisFrame", PublicInstance)
+                ?? throw new MissingMemberException(button.PropertyType.FullName, "wasPressedThisFrame");
+            if (button.GetMethod == null || pressed.PropertyType != typeof(bool))
+                throw new MissingMemberException(type.FullName, $"{controlName}.wasPressedThisFrame");
+            return new GamepadButtonAccessorsResult(button, pressed);
+        }
+        catch
+        {
+            return new GamepadButtonAccessorsResult(null, null);
         }
     }
 
@@ -106,4 +141,8 @@ internal static class SimpleCallController
         warningLogged = true;
         logger?.Invoke(message);
     }
+
+    private sealed record GamepadButtonAccessorsResult(
+        PropertyInfo? Button,
+        PropertyInfo? WasPressedThisFrame);
 }

@@ -515,7 +515,13 @@ The optional **SimpleCall controller action** setting maps Xbox X /
 PlayStation Square to SimpleCall's public `DealerCallController.CallDealerToPlayer`
 action. It is off by default and only invokes the action when SimpleCall's
 `CallDealerButton` is active in the phone UI and the game is not in text-entry
-mode. It does not navigate the phone UI or alter the button's own behavior.
+mode. Change `[S1CORE] ControllerSimpleCallButton` in
+`UserData/MelonPreferences.cfg` to a public Unity `Gamepad` control property
+name to choose a different button. If SimpleCall and the Chassis horn are
+assigned the same control and a dealer call succeeds on that press, S1CORE
+consumes that press before polling the Chassis horn, preventing both actions
+from firing together. It does not navigate the phone UI or alter the button's
+own behavior.
 This adapter was checked against
 [SimpleCall commit `d1f5774`](https://github.com/tiagovitorino97/SimpleCall/tree/d1f57742119339cf1c317081b48259cdda27f50a);
 other versions and in-game controller behavior have not been tested.

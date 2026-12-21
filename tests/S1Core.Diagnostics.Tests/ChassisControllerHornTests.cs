@@ -20,6 +20,9 @@ internal static class ChassisControllerHornTests
             "The horn must not trigger when the vehicle does not accept input.");
         Check(!ChassisControllerHornPolicy.ShouldHonk(true, true, true, true, true, true, true),
             "Typing must suppress the controller horn.");
+        Check(!ChassisControllerHornPolicy.ShouldHonk(
+                true, true, true, true, true, true, false, inputConsumedByConflictingAction: true),
+            "The horn must not repeat a press consumed by another configured action.");
         Console.WriteLine("Chassis controller horn checks passed.");
     }
 

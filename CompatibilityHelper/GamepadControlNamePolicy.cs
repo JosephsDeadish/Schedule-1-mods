@@ -1,6 +1,6 @@
 namespace CompatibilityHelper;
 
-internal static class ChassisGamepadControlPolicy
+internal static class GamepadControlNamePolicy
 {
     internal static bool IsValidControlName(string? name)
     {

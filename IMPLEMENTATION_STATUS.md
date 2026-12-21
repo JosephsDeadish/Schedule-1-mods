@@ -72,6 +72,9 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
 - [x] **Implemented:** Chassis horn and hazard button controls can be selected
   by public Unity `Gamepad` property name; current defaults remain `buttonWest`
   and `leftShoulder`. Accessors are cached for each gamepad type/control pair.
+- [x] **Implemented:** SimpleCall's control is configurable by the same property
+  name convention. When a dealer call succeeds on the same assigned button as
+  the Chassis horn, S1CORE consumes that press before polling the horn.
 - [ ] **Not implemented:** general automatic controller remapping, glyph
   switching, virtual cursor, arbitrary mod-action adapters, comprehensive
   gameplay/menu input suppression, and integrations for Based, Fortify Your
