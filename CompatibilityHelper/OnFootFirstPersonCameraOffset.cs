@@ -17,6 +17,7 @@ internal static class OnFootFirstPersonCameraOffset
     private static int verticalOffsetCentimeters;
     private static int forwardOffsetCentimeters;
     private static Action<string>? logger;
+    private static Action<string>? reportActivity;
     private static bool warned;
 
     internal static bool TryInstall(HarmonyLib.Harmony harmony, Action<string> warningLogger)
@@ -55,11 +56,16 @@ internal static class OnFootFirstPersonCameraOffset
         return installed;
     }
 
-    internal static void Configure(bool isBodyViewOwned, int verticalCentimeters, int forwardCentimeters)
+    internal static void Configure(
+        bool isBodyViewOwned,
+        int verticalCentimeters,
+        int forwardCentimeters,
+        Action<string>? activityReporter = null)
     {
         enabled = isBodyViewOwned;
         verticalOffsetCentimeters = Math.Clamp(verticalCentimeters, -25, 25);
         forwardOffsetCentimeters = Math.Clamp(forwardCentimeters, -25, 25);
+        reportActivity = activityReporter;
     }
 
     private static void CameraLateUpdatePostfix(object __instance)
@@ -67,6 +73,7 @@ internal static class OnFootFirstPersonCameraOffset
         if (!enabled || verticalOffsetCentimeters == 0 && forwardOffsetCentimeters == 0)
             return;
 
+        reportActivity?.Invoke("S1CORE first-person camera-offset callback");
         try
         {
             if (!OnFootBodyViewRuntime.IsEligibleCamera(__instance))
@@ -107,6 +114,10 @@ internal static class OnFootFirstPersonCameraOffset
 
             warned = true;
             logger?.Invoke($"On-foot camera offset stopped after an error ({ex.GetType().Name}: {ex.Message}).");
+        }
+        finally
+        {
+            reportActivity?.Invoke("outside S1CORE update");
         }
     }
 

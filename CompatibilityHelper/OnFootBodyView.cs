@@ -42,6 +42,8 @@ internal class OnFootBodyViewBinding
     private readonly Action<bool>? setHeadDisabled;
     private readonly Func<object?>? captureVisibilityMarker;
     private readonly Func<object?, bool>? isVisibilityMarkerCurrent;
+    private readonly Func<object?>? hideFacialRenderers;
+    private readonly Action<object?>? restoreFacialRenderers;
 
     protected OnFootBodyViewBinding(object ownerKey, int playerKey, bool eligible, bool canAcquire, bool vehicleStateActive)
     {
@@ -63,7 +65,9 @@ internal class OnFootBodyViewBinding
         Func<bool> getHeadDisabled,
         Action<bool> setHeadDisabled,
         Func<object?> captureVisibilityMarker,
-        Func<object?, bool> isVisibilityMarkerCurrent)
+        Func<object?, bool> isVisibilityMarkerCurrent,
+        Func<object?>? hideFacialRenderers = null,
+        Action<object?>? restoreFacialRenderers = null)
         : this(ownerKey, playerKey, eligible, canAcquire, vehicleStateActive)
     {
         this.getMeshesVisible = getMeshesVisible;
@@ -72,6 +76,8 @@ internal class OnFootBodyViewBinding
         this.setHeadDisabled = setHeadDisabled;
         this.captureVisibilityMarker = captureVisibilityMarker;
         this.isVisibilityMarkerCurrent = isVisibilityMarkerCurrent;
+        this.hideFacialRenderers = hideFacialRenderers;
+        this.restoreFacialRenderers = restoreFacialRenderers;
     }
 
     internal object OwnerKey { get; }
@@ -85,21 +91,27 @@ internal class OnFootBodyViewBinding
     internal virtual void SetHeadDisabled(bool value) => setHeadDisabled!(value);
     internal virtual object? CaptureVisibilityMarker() => captureVisibilityMarker!();
     internal virtual bool IsVisibilityMarkerCurrent(object? marker) => isVisibilityMarkerCurrent!(marker);
+    internal virtual object? HideFacialRenderers() => hideFacialRenderers?.Invoke();
+    internal virtual void RestoreFacialRenderers(object? state) => restoreFacialRenderers?.Invoke(state);
 }
 
 internal sealed class OnFootBodyViewController
 {
     private readonly Func<OnFootBodyViewBinding?> resolve;
     private readonly Action<string> log;
+    private readonly Action<string>? reportActivity;
     private AppliedState? applied;
     private bool failed;
+    private bool facialRendererWarningLogged;
 
     internal OnFootBodyViewController(
         Func<OnFootBodyViewBinding?> resolve,
-        Action<string> log)
+        Action<string> log,
+        Action<string>? reportActivity = null)
     {
         this.resolve = resolve;
         this.log = log;
+        this.reportActivity = reportActivity;
     }
 
     internal bool HasFailed => failed;
@@ -144,7 +156,9 @@ internal sealed class OnFootBodyViewController
         OnFootBodyViewBinding? current;
         try
         {
+            reportActivity?.Invoke("S1CORE body-view player/camera capture");
             current = resolve();
+            reportActivity?.Invoke("S1CORE body-view state evaluation");
         }
         catch (Exception ex)
         {
@@ -177,22 +191,40 @@ internal sealed class OnFootBodyViewController
         try
         {
             // An already-visible body or already-hidden head may be owned by another mod.
+            reportActivity?.Invoke("S1CORE body-view ownership check");
             if (current.GetMeshesVisible() || current.GetHeadDisabled())
                 return;
 
             var state = new AppliedState(current);
             applied = state;
             state.OwnsMeshesVisibility = true;
+            reportActivity?.Invoke("S1CORE body-view body visibility apply");
             current.SetMeshesVisible(true);
+            reportActivity?.Invoke("S1CORE body-view avatar layer snapshot");
             state.VisibilityMarker = current.CaptureVisibilityMarker();
             state.HasVisibilityMarker = true;
             if (!current.GetMeshesVisible())
                 throw new InvalidOperationException("The game did not retain the requested body visibility.");
 
             state.OwnsHeadVisibility = true;
+            reportActivity?.Invoke("S1CORE body-view head visibility apply");
             current.SetHeadDisabled(true);
             if (!current.GetHeadDisabled())
                 throw new InvalidOperationException("The game did not retain the requested head visibility.");
+            try
+            {
+                reportActivity?.Invoke("S1CORE body-view facial renderer filtering");
+                state.FacialRendererState = current.HideFacialRenderers();
+                state.HasFacialRendererState = true;
+            }
+            catch (Exception ex)
+            {
+                if (!facialRendererWarningLogged)
+                {
+                    facialRendererWarningLogged = true;
+                    log($"Could not hide local first-person facial renderers ({ex.GetType().Name}: {ex.Message}); the body view remains active.");
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -214,10 +246,38 @@ internal sealed class OnFootBodyViewController
             return true;
 
         bool complete = true;
+        if (state.HasFacialRendererState)
+        {
+            try
+            {
+                reportActivity?.Invoke("S1CORE body-view facial renderer restore");
+                state.Binding.RestoreFacialRenderers(state.FacialRendererState);
+                state.HasFacialRendererState = false;
+                state.FacialRendererState = null;
+            }
+            catch (Exception ex)
+            {
+                state.FacialRestoreAttempts++;
+                if (state.FacialRestoreAttempts >= 3)
+                {
+                    log("On-foot body view could not restore facial renderer visibility after three attempts; no further changes will be made.");
+                    state.HasFacialRendererState = false;
+                    state.FacialRendererState = null;
+                    failed = true;
+                }
+                else
+                {
+                    Fail($"Could not restore facial renderer visibility ({ex.GetType().Name}: {ex.Message}); will retry.");
+                    complete = false;
+                }
+            }
+        }
+
         if (state.OwnsMeshesVisibility)
         {
             try
             {
+                reportActivity?.Invoke("S1CORE body-view body visibility restore");
                 if (!state.Binding.GetMeshesVisible())
                 {
                     state.OwnsMeshesVisibility = false;
@@ -244,6 +304,7 @@ internal sealed class OnFootBodyViewController
         {
             try
             {
+                reportActivity?.Invoke("S1CORE body-view head visibility restore");
                 if (!state.Binding.GetHeadDisabled())
                     state.OwnsHeadVisibility = false;
                 else
@@ -313,6 +374,9 @@ internal sealed class OnFootBodyViewController
         internal bool OwnsHeadVisibility { get; set; }
         internal bool HasVisibilityMarker { get; set; }
         internal object? VisibilityMarker { get; set; }
+        internal bool HasFacialRendererState { get; set; }
+        internal object? FacialRendererState { get; set; }
+        internal int FacialRestoreAttempts { get; set; }
         internal int RestoreAttempts { get; set; }
     }
 }
@@ -332,6 +396,10 @@ internal static class OnFootBodyViewRuntime
     private static readonly string[] DialogueOpenMemberNames = { "IsOpen", "isActive" };
     private static readonly string[] TransformTypeNames =
         { "Il2CppUnityEngine.Transform", "UnityEngine.Transform" };
+    private static readonly string[] RendererTypeNames =
+        { "Il2CppUnityEngine.Renderer", "UnityEngine.Renderer" };
+    private static readonly string[] AvatarIKTypeNames =
+        { "Il2CppScheduleOne.AvatarFramework.AvatarIKController", "ScheduleOne.AvatarFramework.AvatarIKController" };
     private static readonly AssemblyAwareCache<Type> DialogueCanvasType =
         new(() => FindOptionalGameType(DialogueCanvasTypeNames));
     private static readonly ConcurrentDictionary<string[], Type> GameTypes = new(new TypeNamesComparer());
@@ -658,9 +726,125 @@ internal static class OnFootBodyViewRuntime
             && expected.All(pair => current.TryGetValue(pair.Key, out int layer) && layer == pair.Value);
     }
 
+    private static object HideFacialRenderers(object avatar)
+    {
+        Type ikType = FindGameType(AvatarIKTypeNames);
+        object? ik = GetChildComponents(avatar, ikType).FirstOrDefault();
+        if (ik == null)
+            throw new MissingMemberException(avatar.GetType().FullName, "AvatarIKController");
+        object? bodyIk = ReadMember(ik.GetType(), ik, "BodyIK", isStatic: false);
+        object? references = bodyIk == null
+            ? null
+            : ReadMember(bodyIk.GetType(), bodyIk, "references", isStatic: false);
+        object? head = references == null
+            ? null
+            : ReadMember(references.GetType(), references, "head", isStatic: false);
+        object? headPosition = head == null
+            ? null
+            : ReadMember(head.GetType(), head, "position", isStatic: false);
+        if (headPosition == null)
+            throw new MissingMemberException(ikType.FullName, "BodyIK.references.head.position");
+        (double X, double Y, double Z) headPoint = ReadVector(headPosition);
+
+        Type rendererType = FindGameType(RendererTypeNames);
+        PropertyInfo rendererShadowMode = rendererType.GetProperty("shadowCastingMode", InstanceMembers)
+            ?? throw new MissingMemberException(rendererType.FullName, "shadowCastingMode");
+        object shadowsOnly = Enum.Parse(rendererShadowMode.PropertyType, "ShadowsOnly");
+        var snapshots = new List<FacialRendererSnapshot>();
+        try
+        {
+            foreach (object renderer in GetChildComponents(avatar, rendererType))
+            {
+                PropertyInfo? enabled = renderer.GetType().GetProperty("enabled", InstanceMembers);
+                if (enabled?.GetValue(renderer) is not true)
+                    continue;
+
+                PropertyInfo shadowMode = renderer.GetType().GetProperty("shadowCastingMode", InstanceMembers)
+                    ?? throw new MissingMemberException(renderer.GetType().FullName, "shadowCastingMode");
+                object? originalMode = shadowMode.GetValue(renderer);
+                if (originalMode == null || originalMode.Equals(shadowsOnly))
+                    continue;
+
+                object? bounds = ReadMember(renderer.GetType(), renderer, "bounds", isStatic: false);
+                object? center = bounds == null ? null : ReadMember(bounds.GetType(), bounds, "center", isStatic: false);
+                object? extents = bounds == null ? null : ReadMember(bounds.GetType(), bounds, "extents", isStatic: false);
+                if (center == null || extents == null)
+                    continue;
+                var centerPoint = ReadVector(center);
+                var extentVector = ReadVector(extents);
+                if (!FirstPersonFacialRendererPolicy.IsFacialRenderer(
+                        centerPoint.X, centerPoint.Y, centerPoint.Z,
+                        extentVector.X, extentVector.Y, extentVector.Z,
+                        headPoint.X, headPoint.Y, headPoint.Z))
+                    continue;
+
+                snapshots.Add(new FacialRendererSnapshot(renderer, shadowMode, originalMode, shadowsOnly));
+                shadowMode.SetValue(renderer, shadowsOnly);
+            }
+
+            return snapshots;
+        }
+        catch
+        {
+            RestoreFacialRenderers(snapshots);
+            throw;
+        }
+    }
+
+    private static void RestoreFacialRenderers(object? state)
+    {
+        if (state is not IEnumerable<FacialRendererSnapshot> snapshots)
+            return;
+        RestoreFacialRenderers(snapshots);
+    }
+
+    private static void RestoreFacialRenderers(IEnumerable<FacialRendererSnapshot> snapshots)
+    {
+        foreach (FacialRendererSnapshot snapshot in snapshots)
+        {
+            try
+            {
+                if (snapshot.ShadowMode.GetValue(snapshot.Renderer)?.Equals(snapshot.ShadowsOnly) == true)
+                    snapshot.ShadowMode.SetValue(snapshot.Renderer, snapshot.OriginalMode);
+            }
+            catch
+            {
+                // Renderers may be destroyed during avatar or scene changes.
+            }
+        }
+    }
+
+    private static IEnumerable<object> GetChildComponents(object avatar, Type componentType)
+    {
+        ChildrenMethod getChildren = ChildrenMethods.GetOrAdd((avatar.GetType(), componentType),
+            key => ResolveChildrenMethod(key.Avatar, key.Transform));
+        object? result = getChildren.Method.Invoke(avatar,
+            getChildren.IsTyped ? new object[] { componentType, true } : new object[] { true });
+        if (result is not IEnumerable components)
+            throw new InvalidCastException($"Avatar {componentType.Name} components could not be enumerated.");
+        foreach (object? component in components)
+            if (component != null)
+                yield return component;
+    }
+
+    private static (double X, double Y, double Z) ReadVector(object vector)
+    {
+        object? x = ReadMember(vector.GetType(), vector, "x", isStatic: false);
+        object? y = ReadMember(vector.GetType(), vector, "y", isStatic: false);
+        object? z = ReadMember(vector.GetType(), vector, "z", isStatic: false);
+        if (x is not float xValue || y is not float yValue || z is not float zValue)
+            throw new InvalidCastException($"{vector.GetType().FullName} was not a float vector.");
+        return (xValue, yValue, zValue);
+    }
+
     private readonly record struct OwnerKey(int PlayerId, int AvatarId, int EffectsId, int CameraId);
 
     private readonly record struct ChildrenMethod(MethodInfo Method, bool IsTyped);
+    private sealed record FacialRendererSnapshot(
+        object Renderer,
+        PropertyInfo ShadowMode,
+        object OriginalMode,
+        object ShadowsOnly);
 
     private sealed class RuntimeBinding : OnFootBodyViewBinding
     {
@@ -697,6 +881,9 @@ internal static class OnFootBodyViewRuntime
         internal override void SetHeadDisabled(bool value) => WriteMember(headDisabled, effects, value);
         internal override object CaptureVisibilityMarker() => CaptureAvatarLayers(avatar);
         internal override bool IsVisibilityMarkerCurrent(object? marker) => IsAvatarLayersCurrent(avatar, marker);
+        internal override object HideFacialRenderers() => OnFootBodyViewRuntime.HideFacialRenderers(avatar);
+        internal override void RestoreFacialRenderers(object? state) =>
+            OnFootBodyViewRuntime.RestoreFacialRenderers(state);
     }
 
     private sealed class TypeNamesComparer : IEqualityComparer<string[]>

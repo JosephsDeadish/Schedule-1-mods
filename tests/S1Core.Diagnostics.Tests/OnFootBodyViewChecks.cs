@@ -15,6 +15,7 @@ internal static class OnFootBodyViewChecks
         SamePlayerOwnerChangeWithoutVehicleRestores();
         FailureRollsBackAndStops();
         ExternalLayerChangeIsNotOverwritten();
+        FacialRendererStateRestores();
         SceneResetRestores();
         Console.WriteLine("On-foot body view checks passed.");
     }
@@ -210,6 +211,43 @@ internal static class OnFootBodyViewChecks
         fixture.Controller.Tick(enabled: false);
         Require(fixture.Binding.MeshesVisible, "A changed avatar layer set was overwritten.");
         Require(!fixture.Binding.HeadDisabled, "The independently owned head state was not restored.");
+    }
+
+    private static void FacialRendererStateRestores()
+    {
+        bool meshVisible = false;
+        bool headDisabled = false;
+        bool faceShadowOnly = false;
+        object? facialState = null;
+        var binding = new OnFootBodyViewBinding(
+            "player",
+            123,
+            eligible: true,
+            canAcquire: true,
+            vehicleStateActive: false,
+            () => meshVisible,
+            value => meshVisible = value,
+            () => headDisabled,
+            value => headDisabled = value,
+            () => new object(),
+            _ => true,
+            () =>
+            {
+                faceShadowOnly = true;
+                return facialState = new object();
+            },
+            state =>
+            {
+                if (ReferenceEquals(state, facialState))
+                    faceShadowOnly = false;
+            });
+        var controller = new OnFootBodyViewController(() => binding, _ => { });
+
+        controller.Tick(enabled: true);
+        Require(faceShadowOnly, "Eligible first-person view did not apply facial renderer filtering.");
+        controller.Tick(enabled: false);
+        Require(!faceShadowOnly && facialState != null,
+            "Facial renderer state was not restored when first-person view ended.");
     }
 
     private static void SceneResetRestores()

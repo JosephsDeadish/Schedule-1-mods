@@ -415,6 +415,7 @@ OnUpdateProfilerTests.Run();
 MainThreadStallWatchdogTests.Run();
 OnFootBodyViewChecks.Run();
 OnFootBodyViewRuntimeTests.Run();
+FirstPersonFacialRendererPolicyTests.Run();
 
 SettingsMenuIntegration.Invoke(typeof(FakeSettingsApi), "slider", "S1CORE", "FPS cap", new object(), 30, 240);
 Check(FakeSettingsApi.LastCall == "slider:S1CORE:FPS cap:30:240:False",

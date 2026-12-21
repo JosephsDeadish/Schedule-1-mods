@@ -383,6 +383,16 @@ handoff, S1CORE yields the body/head state rather than trying to override
 vehicle code, and disables the setting. S1CORE never writes camera state or
 changes another mod's preferences.
 
+Facial renderers are filtered only for the local avatar: enabled renderers
+whose bounds are within 0.25 m of the avatar IK head and whose bounds extents
+are no larger than 0.35 m are switched to `ShadowsOnly`, following Chassis'
+first-person approach. Their original shadow modes are cached and restored
+only if the renderer still has the mode S1CORE set. This preserves their
+shadow-casting contribution and does not change remote avatars, but it is a
+renderer-level setting and may also hide the face in reflection or preview
+cameras while the feature is active. That camera-specific behavior remains
+unverified in-game.
+
 The independent **On-foot first-person body view (experimental)** setting
 controls this visibility feature; it is off by default and is separate from the
 camera-offset preferences. The feature starts only if the body and head are not already visible/hidden;
@@ -419,6 +429,13 @@ entries; it does not guess which renderer is safe to hide. The
 previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.
+
+When **Detect main-thread stalls** is enabled, the watchdog's last-known
+activity now distinguishes body/camera capture, avatar-layer snapshot,
+visibility apply/restore, facial filtering, held-item adjustment, and Harmony
+hook installation. This narrows down which S1CORE operation overlapped a
+missed heartbeat; it is still correlated activity, not call-stack attribution
+or proof of the root cause.
 
 ### Chassis controller and performance settings
 

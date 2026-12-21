@@ -17,6 +17,7 @@ internal static class OnFootBodyViewRuntimeTests
             LateTypeLookup();
             MissingMembersFailClosed();
             LiveCaptureAndMetadata();
+            FacialRenderersAreScopedAndRestored();
             ReuseAndLiveGates();
             CollectedCachePreservesOwnerEquality();
             ReplacementAndHandoff();
@@ -26,6 +27,40 @@ internal static class OnFootBodyViewRuntimeTests
             OnFootBodyViewRuntime.SetGameplaySceneLoaded(false);
         }
         Console.WriteLine("On-foot body view runtime metadata checks passed.");
+    }
+
+    private static void FacialRenderersAreScopedAndRestored()
+    {
+        var avatar = new FacialAvatar();
+        avatar.FacialRenderer.bounds = new Il2CppUnityEngine.Bounds(
+            new Il2CppUnityEngine.Vector3(0.1f, 0, 0),
+            new Il2CppUnityEngine.Vector3(0.1f, 0.1f, 0.1f));
+        avatar.TorsoRenderer.bounds = new Il2CppUnityEngine.Bounds(
+            new Il2CppUnityEngine.Vector3(0, -1, 0),
+            new Il2CppUnityEngine.Vector3(0.5f, 0.5f, 0.5f));
+        avatar.DisabledFaceRenderer.enabled = false;
+        var player = new ScheduleOne.PlayerScripts.Player { Avatar = avatar };
+        ScheduleOne.PlayerScripts.Player.Local = player;
+        ScheduleOne.PlayerScripts.PlayerCamera.Instance = new ScheduleOne.PlayerScripts.PlayerCamera();
+        var controller = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture, _ => { });
+        try
+        {
+            controller.Tick(true);
+            Check(avatar.FacialRenderer.shadowCastingMode == Il2CppUnityEngine.ShadowCastingMode.ShadowsOnly,
+                "A small enabled renderer at the local avatar's head should remain shadow-only in first person.");
+            Check(avatar.TorsoRenderer.shadowCastingMode == Il2CppUnityEngine.ShadowCastingMode.On
+                  && avatar.DisabledFaceRenderer.shadowCastingMode == Il2CppUnityEngine.ShadowCastingMode.On,
+                "Body renderers and disabled facial renderers must not be changed.");
+
+            controller.Tick(false);
+            Check(avatar.FacialRenderer.shadowCastingMode == Il2CppUnityEngine.ShadowCastingMode.On,
+                "The original facial renderer shadow mode must be restored when body view ends.");
+        }
+        finally
+        {
+            ScheduleOne.PlayerScripts.Player.Local = null;
+            ScheduleOne.PlayerScripts.PlayerCamera.Instance = null;
+        }
     }
 
     private static void CollectedCachePreservesOwnerEquality()
@@ -254,7 +289,8 @@ internal static class OnFootBodyViewRuntimeTests
             Check(CacheCount("Members") == members && CacheCount("Methods") == methods
                   && CacheCount("GameTypes") == types && CacheCount("ChildrenMethods") == children,
                 "Warm captures should reuse successful metadata.");
-            Check(avatar.TypedCalls == 1 && avatar.GenericCalls == 0, "The typed child overload must win.");
+            Check(avatar.TypedCalls == 2 && avatar.GenericCalls == 0,
+                "The typed child overload must win for both layer and facial renderer queries.");
 
             camera.ViewingAvatar = true;
             controller.Tick(true);
@@ -271,8 +307,11 @@ internal static class OnFootBodyViewRuntimeTests
             controller.Tick(false);
             Check(replacement.ThirdPersonMeshesVisibleToLocalPlayer && !genericAvatar.Effects.DisableHead,
                 "External layer changes must still prevent body restoration.");
-            Check(!controller.HasFailed && messages.Count == 1, "Layer ownership changes should not fail the controller.");
-            Check(genericAvatar.Calls == 2, "Generic child metadata must still enumerate live layers.");
+            Check(!controller.HasFailed && messages.Any(message => message.Contains("layers untouched", StringComparison.Ordinal))
+                  && messages.Any(message => message.Contains("facial renderers", StringComparison.Ordinal)),
+                "Layer ownership changes should preserve state and optional facial filtering should fail independently.");
+            Check(genericAvatar.Calls == 3,
+                "Generic child metadata must enumerate live layers and the optional facial renderer query.");
 
             ScheduleOne.PlayerScripts.Player.Local = null;
             Check(OnFootBodyViewRuntime.Capture() == null, "A missing live player must not be cached.");
@@ -342,6 +381,24 @@ internal static class OnFootBodyViewRuntimeTests
             return new object[] { Transform };
         }
     }
+
+    internal sealed class FacialAvatar : Avatar
+    {
+        internal readonly Il2CppUnityEngine.Renderer FacialRenderer = new();
+        internal readonly Il2CppUnityEngine.Renderer TorsoRenderer = new();
+        internal readonly Il2CppUnityEngine.Renderer DisabledFaceRenderer = new();
+
+        public object[] GetComponentsInChildren(Type type, bool includeInactive)
+        {
+            if (type == typeof(Il2CppUnityEngine.Transform))
+                return new object[] { Transform };
+            if (type == typeof(Il2CppScheduleOne.AvatarFramework.AvatarIKController))
+                return new object[] { new Il2CppScheduleOne.AvatarFramework.AvatarIKController() };
+            if (type == typeof(Il2CppUnityEngine.Renderer))
+                return new object[] { FacialRenderer, TorsoRenderer, DisabledFaceRenderer };
+            return Array.Empty<object>();
+        }
+    }
 }
 
 namespace Il2CppUnityEngine
@@ -349,12 +406,53 @@ namespace Il2CppUnityEngine
     internal sealed class Transform
     {
         public GameObject gameObject { get; } = new();
+        public Vector3 position { get; set; }
     }
 
     internal sealed class GameObject
     {
         public int layer { get; set; }
         public int GetInstanceID() => GetHashCode();
+    }
+
+    internal enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
+
+    internal sealed class Renderer
+    {
+        public bool enabled { get; set; } = true;
+        public ShadowCastingMode shadowCastingMode { get; set; } = ShadowCastingMode.On;
+        public Bounds bounds { get; set; }
+    }
+
+    internal readonly struct Bounds(Vector3 center, Vector3 extents)
+    {
+        public Vector3 center { get; } = center;
+        public Vector3 extents { get; } = extents;
+    }
+
+    internal readonly struct Vector3(float x, float y, float z)
+    {
+        public float x { get; } = x;
+        public float y { get; } = y;
+        public float z { get; } = z;
+    }
+}
+
+namespace Il2CppScheduleOne.AvatarFramework
+{
+    internal sealed class AvatarIKController
+    {
+        public AvatarBodyIK BodyIK { get; } = new();
+    }
+
+    internal sealed class AvatarBodyIK
+    {
+        public AvatarReferences references { get; } = new();
+    }
+
+    internal sealed class AvatarReferences
+    {
+        public Il2CppUnityEngine.Transform head { get; } = new();
     }
 }
 

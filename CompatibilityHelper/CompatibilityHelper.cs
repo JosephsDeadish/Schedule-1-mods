@@ -131,7 +131,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         localHeldItemVisibility = new LocalHeldItemVisibility(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
-            message => LoggerInstance.Warning(message));
+            message => LoggerInstance.Warning(message),
+            activity => mainThreadStallWatchdog?.SetActivity(activity));
         beforeVehicleEntry = playerKey =>
         {
             onFootBodyView?.BeforeVehicleEntry(playerKey);
@@ -288,21 +289,32 @@ public sealed class CompatibilityHelperMod : MelonMod
                 onFootHandoffLogger!))
             onFootFirstPersonBodyView.Value = false;
 
-        mainThreadStallWatchdog?.SetActivity("S1CORE on-foot body view");
         onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);
         if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
             onFootFirstPersonBodyView.Value = false;
         bool cameraOffsetActive = onFootFirstPersonBodyView.Value && onFootBodyView?.IsApplied == true;
-        FirstPersonSelfImpactGuard.Configure(cameraOffsetActive);
+        mainThreadStallWatchdog?.SetActivity("S1CORE self-impact guard configuration");
+        FirstPersonSelfImpactGuard.Configure(
+            cameraOffsetActive,
+            activity => mainThreadStallWatchdog?.SetActivity(activity));
         if (onFootFirstPersonBodyView.Value)
+        {
+            mainThreadStallWatchdog?.SetActivity("S1CORE self-impact Harmony hook installation");
             FirstPersonSelfImpactGuard.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
+        }
+        mainThreadStallWatchdog?.SetActivity("S1CORE held-item visibility adjustment");
         localHeldItemVisibility?.Tick(cameraOffsetActive);
+        mainThreadStallWatchdog?.SetActivity("S1CORE camera-offset configuration");
         OnFootFirstPersonCameraOffset.Configure(
             cameraOffsetActive,
             firstPersonCameraVerticalOffset.Value,
-            firstPersonCameraForwardOffset.Value);
+            firstPersonCameraForwardOffset.Value,
+            activity => mainThreadStallWatchdog?.SetActivity(activity));
         if (cameraOffsetActive)
+        {
+            mainThreadStallWatchdog?.SetActivity("S1CORE camera-offset Harmony hook installation");
             OnFootFirstPersonCameraOffset.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
+        }
 
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()

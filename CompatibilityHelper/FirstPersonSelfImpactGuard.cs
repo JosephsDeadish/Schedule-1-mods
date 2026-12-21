@@ -14,6 +14,7 @@ internal static class FirstPersonSelfImpactGuard
     private static bool enabled;
     private static bool warningLogged;
     private static Action<string>? logger;
+    private static Action<string>? reportActivity;
 
     internal static bool TryInstall(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
@@ -53,13 +54,18 @@ internal static class FirstPersonSelfImpactGuard
         return installed;
     }
 
-    internal static void Configure(bool bodyViewActive) => enabled = bodyViewActive;
+    internal static void Configure(bool bodyViewActive, Action<string>? activityReporter = null)
+    {
+        enabled = bodyViewActive;
+        reportActivity = activityReporter;
+    }
 
     private static bool SendImpactPrefix(object __instance, object __0)
     {
         if (!enabled)
             return true;
 
+        reportActivity?.Invoke("S1CORE self-impact guard callback");
         try
         {
             if (OnFootBodyViewRuntime.Capture()?.Eligible != true)
@@ -94,6 +100,10 @@ internal static class FirstPersonSelfImpactGuard
                 logger?.Invoke($"First-person melee self-impact guard skipped an impact after a state check failed ({ex.GetType().Name}); impact was allowed.");
             }
             return true;
+        }
+        finally
+        {
+            reportActivity?.Invoke("outside S1CORE update");
         }
     }
 
