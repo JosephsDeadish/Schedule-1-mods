@@ -1,0 +1,151 @@
+# S1CORE implementation status
+
+This checklist is a handoff, not a completion claim. “Implemented” means code
+exists; it does not mean the feature has been verified in Schedule I. Current
+source baseline: `f393b68` plus the changes recorded in this development
+session.
+
+## Build and dependencies
+
+- [x] **Implemented and compiled:** MelonLoader 0.7.3 `net6` and Harmony build
+  references; `MelonLoaderDir` and `GameDir` are configurable.
+- [x] **CI dependency path:** workflow downloads the official MelonLoader 0.7.3
+  archive and verifies its pinned SHA-256 before building.
+- [x] **No game binaries required or committed:** the mod resolves game,
+  Unity, and IL2CPP APIs through runtime reflection; no proprietary
+  `Assembly-CSharp.dll` or generated game assembly is in CI or source control.
+- [ ] **Runtime-unverified:** loading the compiled DLL against the user's
+  Schedule I installation and its generated Unity/Il2CppInterop/game APIs.
+
+Production build command, using an installed MelonLoader:
+
+```sh
+dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
+  -p:GameDir="/path/to/Schedule I"
+```
+
+Or, if the loader is stored separately:
+
+```sh
+dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
+  -p:MelonLoaderDir="/path/to/MelonLoader"
+```
+
+The referenced directory must contain `net6/MelonLoader.dll` and
+`net6/0Harmony.dll`. Obtain MelonLoader from its [official 0.7.3 release
+page](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3). The
+diagnostic test project uses Unity-shaped test stubs; those are not used by the
+production project.
+
+## Phone navigation and scrolling
+
+- [x] **Implemented and regression-tested:** selected phone `ScrollRect`
+  vertical scrolling, right-stick horizontal scrolling, nested-panel bubbling
+  at scroll boundaries, unique-target vertical fallback, and D-pad repeat
+  backoff/conflict handling.
+- [x] **Source-verified integration:** Sideload's `HomeGamepadScroll` hooks
+  `HomeScreen.SetCanvasActive`, assigns the home icon `ScrollRect` to the
+  game's `UIPanel.scrollRect` when vacant, and makes Sideload icon outlines
+  maskable. Its `HomeScreenPatch` supports late app registration/removal.
+- [ ] **Not implemented by S1CORE:** general app-to-app focus graph generation,
+  layout-position navigation, or focus restoration when an application closes.
+  Avoid replacing native `UIPanel`/EventSystem navigation without a reproducible
+  game case; Sideload already uses the native panel's scroll-to-selection path.
+- [ ] **Runtime-unverified:** reaching every vanilla/modded app, dynamically
+  registered apps, irregular grids, offscreen selection, focus return, and
+  absence of competing native input.
+
+Regression command:
+
+```sh
+dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csproj -c Release
+```
+
+## Controller compatibility
+
+- [x] **Implemented, limited scope:** shared `ControllerActionRegistry` with
+  named contexts, press/hold/release/double-tap triggers, duplicate
+  owner/context/action rejection, callback isolation, and disposable
+  registrations.
+- [x] **Implemented, opt-in and narrow:** Chassis horn/hazard, SimpleCall call,
+  and Inkubator preview rotation adapters.
+- [ ] **Not implemented:** general automatic controller remapping, glyph
+  switching, virtual cursor, arbitrary mod-action adapters, comprehensive
+  gameplay/menu input suppression, and integrations for Based, Fortify Your
+  Base, House Builder, Personnel, MapExpansions, Hoverboard, Mjolnir, More Guns,
+  Quantum Storage, or other listed mods.
+- [ ] **Runtime-unverified:** Xbox, PlayStation, generic pad and Steam Input
+  behavior; no physical controller test was available.
+
+## First-person rendering and self-hit
+
+- [x] **Implemented, experimental:** opt-in local body visibility, local
+  head-disable flag, bounded local facial-renderer `ShadowsOnly` filtering,
+  conditional restoration, and hiding renderers under the current local
+  equippable. A diagnostic inventories cameras, renderer roots, bounds, layers,
+  and possible viewmodel/avatar mesh matches.
+- [ ] **Not fixed:** duplicate world/viewmodel weapons, duplicate arms,
+  camera-specific shadow/reflection behavior, and character preview or vehicle
+  handoff compatibility. The renderer diagnostic is heuristic; it does not
+  establish which duplicate is safe to hide.
+- [ ] **Runtime-unverified:** eyes/face clipping, body clipping, held-item
+  animation, clothing/equipment combinations, customization, reflections,
+  multiplayer visibility, phone previews, and vehicle transitions.
+- [ ] **Blocked pending source/runtime evidence:** weapon-specific self-hit
+  query filtering. The current first-person impact guard suppresses a `SendImpact`
+  only when its `ImpactSource` is the local player's `NetworkObject`; it does
+  not identify melee query provenance or distinguish legitimate self-damage.
+  Do not treat it as a complete self-hit fix.
+
+## Stalls and performance
+
+- [x] **Implemented diagnostic only:** independent managed-thread heartbeat
+  watchdog, stall thresholds, last-known S1CORE activity labels, and process-wide
+  .NET GC count correlation.
+- [ ] **Not implemented:** confirmed per-mod callback inclusive/exclusive
+  attribution, Unity/IL2CPP GC pause timing, asset/disk/NPC/physics/render
+  attribution, or a root cause for recurring 1–3 second stalls.
+- [ ] **No verified optimization or measured improvement:** no benchmark
+  comparison of frame-time percentiles, longest stall, allocations, or
+  >100/500/1000 ms frame counts has been captured.
+- [ ] **Runtime-unverified:** the user's 6.116-second “on-foot body view”
+  interval and subsequent “outside S1CORE update” stalls remain correlations,
+  not proven causes.
+
+## Local in-game evidence needed
+
+1. Install the newly built `S1CORE.dll` alongside the existing mods and enable
+   **On-foot first-person body view (experimental)** only for the rendering
+   reproduction.
+2. With empty hands, a bat, each firearm/melee weapon, skateboard, phone, and
+   custom equipment, run **Log first-person renderers** while duplicate arms,
+   weapons, facial geometry, or clipping are visible. Share the complete
+   inventory plus the relevant `Latest.log` section. Include camera changes,
+   reflections, customization, and vehicle entry/exit in separate captures.
+3. For self-hits, capture the complete log and exact reproduction details:
+   weapon/mod and version, body-view state, attack animation, hit target,
+   damage/impact outcome, multiplayer status, and whether the hit coincides
+   with a projectile, explosion, or melee overlap.
+4. For phone navigation, record the installed Sideload/S1API/PhoneScroll
+   versions, open the home screen and each affected app, and capture the log
+   line `home screen scrolls with the controller`. Test D-pad and left-stick
+   selection separately from right-stick scrolling; include app grids with
+   partial rows, dynamically added apps, and nested panels.
+5. To investigate freezes, enable **Detect main-thread stalls** at a 500 ms
+   threshold, reproduce a 1–3 second pause, and share `Latest.log` from the
+   session start through recovery, together with the time and action that
+   preceded the pause. A new activity label narrows correlation only; a root
+   cause still requires profiler or operation-level evidence.
+6. For controller integration requests, include mod names/versions and the
+   control that should work. Existing adapters are optional and must be
+   checked for conflicts with the user's active bindings.
+
+## Verification snapshot
+
+- [x] Production `S1CORE.dll` compiled locally against checksum-verified
+  MelonLoader 0.7.3 references (no game assemblies).
+- [x] Diagnostic regression suite passed, including scroll boundary tests.
+- [x] Secret scanning passed for modified source and documentation.
+- [x] CodeQL found no C# alerts.
+- [ ] Live Schedule I/controller test and performance benchmark are not
+  available in this environment.
