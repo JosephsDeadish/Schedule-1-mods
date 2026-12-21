@@ -365,7 +365,9 @@ handoff, S1CORE yields the body/head state rather than trying to override
 vehicle code, and disables the setting. S1CORE never writes camera state or
 changes another mod's preferences.
 
-The feature starts only if the body and head are not already visible/hidden;
+The independent **On-foot first-person body view (experimental)** setting
+controls this visibility feature; it is off by default and is separate from the
+camera-offset preferences. The feature starts only if the body and head are not already visible/hidden;
 those states may belong to another mod. It tracks the avatar's hierarchy
 layers and leaves them alone during restoration if their membership or layer
 values changed while the feature was active. Other changes are restored only
@@ -387,11 +389,15 @@ but has not been validated with all equipment or clothing. It does not hide
 duplicate avatar arms, filter attacks against the local avatar, or repair
 game/mod interaction raycasts; those still require game-specific runtime
 validation. Use **Log first-person renderers** in S1CORE's settings and share
-the resulting log when diagnosing duplicate arms. The on-demand report
-identifies renderers under the first-person viewmodel, its avatar and hand
-container, the local avatar, and the held item, including renderer state, mesh,
-bones, and bounds. It is read-only and caps output at 256 unique renderers; it
-does not guess which renderer is safe to hide. The
+the resulting log when diagnosing duplicate arms, facial geometry, equipment,
+or camera handoff issues. The on-demand report lists active cameras and their
+culling masks, then the transform hierarchy and renderers under the first-person
+viewmodel, its avatar and hand container, the local avatar, and held item.
+Renderer output includes visibility, layer, mesh, bones, and bounds. Repeated
+mesh/bone signatures across viewmodel and local-avatar roots are reported only
+as possible duplicates; this is heuristic and does not delete or hide objects.
+The inventory is read-only and caps renderer and hierarchy output at 256
+entries; it does not guess which renderer is safe to hide. The
 previous `StartVehiclesInFirstPerson` Chassis
 integration has been removed; adjust `[Chassis] StartInFirstPerson` separately
 if it changed that setting.
