@@ -163,6 +163,31 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(second.Writes == 1 && Math.Abs(second.verticalNormalizedPosition - 0.65f) < 0.0001f,
             "Changed hierarchy names and analog input must be read live.");
+
+        var deeplyNested = new UnityEngine.UI.ScrollRect();
+        deeplyNested.gameObject.transform.name = "Content";
+        deeplyNested.gameObject.transform.Component = deeplyNested;
+        var hierarchyRoot = deeplyNested.gameObject.transform;
+        for (int i = 0; i < 40; i++)
+        {
+            var ancestor = new UnityEngine.Transform { name = $"Container{i}" };
+            hierarchyRoot.parent = ancestor;
+            hierarchyRoot = ancestor;
+        }
+        hierarchyRoot.name = "PhoneContent";
+        var deepSelection = new UnityEngine.GameObject();
+        deepSelection.transform.parent = deeplyNested.gameObject.transform;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = deepSelection
+        };
+        var isPhoneTransform = typeof(ControllerPhoneScroller).GetMethod("IsPhoneTransform",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Check((bool)isPhoneTransform.Invoke(scroller, new object[] { deeplyNested.gameObject.transform })!,
+            "Phone ancestry checks must inspect more than 32 transform parents.");
+        scroller.Tick(true, 0.1f);
+        Check(deeplyNested.Writes == 1,
+            "A selected phone list must be found when its phone ancestor is more than 32 levels away.");
     }
 
     private static void RunDpadFallbackChecks()

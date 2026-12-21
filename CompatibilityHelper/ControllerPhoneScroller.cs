@@ -198,7 +198,7 @@ internal sealed class ControllerPhoneScroller
 
     private bool IsPhoneTransform(object transform)
     {
-        for (int depth = 0; transform != null && depth < 32; depth++)
+        while (transform != null)
         {
             string? name = ReadProperty(transform, "name") as string;
             if (name?.Contains("phone", StringComparison.OrdinalIgnoreCase) == true
