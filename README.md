@@ -584,10 +584,11 @@ whether phone scrolling or controller navigation is working.
 The controller API in this build is an integration surface for mods that
 explicitly use Unity Input System actions. S1CORE now also scrolls the active
 phone `ScrollRect` with the right stick (or either stick if compatibility
-scrolling is enabled) and uses D-pad scrolling only when
-no phone control is selected. With a selected phone control, D-pad input is
-delegated to the game's UI navigation to avoid an extra scroll moving items
-out from under focus. S1CORE does not select or click phone icons, repair
+scrolling is enabled) and uses D-pad scrolling only when no phone control is
+selected. D-pad navigation on a selected phone control is delegated to the
+game's UI navigation even when that control is outside a ScrollRect subtree,
+avoiding an extra fallback scroll moving items out from under focus. S1CORE
+does not select or click phone icons, repair
 missing UI navigation links, make arbitrary custom menus navigable, add
 pet/interact actions to cat mods, or rewrite existing prompt labels; those
 require UI-specific or mod-specific adapters and in-game validation.

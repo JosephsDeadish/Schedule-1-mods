@@ -137,8 +137,12 @@ internal sealed class ControllerPhoneScroller
 
     private void Scroll(float stickY, bool upPressed, bool downPressed, float elapsed)
     {
-        object? target = FindSelectedPhoneScrollRect();
+        object? target = FindSelectedPhoneScrollRect(out bool selectionInPhone);
         if (target != null && !ControllerScrollMath.HasAnalogInput(stickY)
+            && upPressed != downPressed)
+            return;
+        if (target == null && selectionInPhone
+            && !ControllerScrollMath.HasAnalogInput(stickY)
             && upPressed != downPressed)
             return;
 
@@ -181,12 +185,13 @@ internal sealed class ControllerPhoneScroller
             position.SetValue(target, nextPosition);
     }
 
-    private object? FindSelectedPhoneScrollRect()
+    private object? FindSelectedPhoneScrollRect(out bool selectionInPhone)
     {
         Type? eventSystem = eventSystemType.Value;
         object? current = eventSystem == null ? null : GetEventSystemCurrent(eventSystem)?.GetValue(null);
         object? selected = ReadProperty(current, "currentSelectedGameObject");
         object? transform = ReadProperty(selected, "transform");
+        selectionInPhone = transform != null && IsPhoneTransform(transform);
         while (transform != null)
         {
             object? candidate = GetComponent(transform, scrollRectType.Value);

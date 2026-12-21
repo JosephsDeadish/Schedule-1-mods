@@ -16,6 +16,7 @@ internal static class ControllerPhoneScrollerMetadataTests
         try
         {
             RunSelectedHierarchyChecks();
+            RunPhoneSelectionOutsideScrollRectChecks();
             RunDpadFallbackChecks();
             RunStickChecks();
             RunSeparatedStickChecks();
@@ -210,6 +211,38 @@ internal static class ControllerPhoneScrollerMetadataTests
         scroller.Tick(true, 0.1f);
         Check(rect.Writes == 1 && Math.Abs(rect.verticalNormalizedPosition - 0.38f) < 0.0001f,
             "D-pad input must still scroll a phone list when no phone control is selected.");
+    }
+
+    private static void RunPhoneSelectionOutsideScrollRectChecks()
+    {
+        var pad = new Gamepad();
+        pad.dpad.down.wasPressedThisFrame = true;
+        Gamepad.current = pad;
+
+        var phoneRoot = new UnityEngine.Transform { name = "PhoneCanvas" };
+        var list = new UnityEngine.UI.ScrollRect();
+        list.gameObject.transform.Component = list;
+        list.gameObject.transform.parent = phoneRoot;
+
+        var selectedApp = new UnityEngine.GameObject();
+        selectedApp.transform.name = "AppIcon";
+        selectedApp.transform.parent = phoneRoot;
+        UnityEngine.EventSystems.EventSystem.current = new()
+        {
+            currentSelectedGameObject = selectedApp
+        };
+        UnityEngine.Object.Objects = new object[] { list };
+        UnityEngine.Object.SearchCount = 0;
+        var scroller = new ControllerPhoneScroller(message => throw new InvalidOperationException(message));
+
+        scroller.Tick(true, 0.1f);
+        Check(list.Writes == 0 && UnityEngine.Object.SearchCount == 0,
+            "D-pad navigation on a selected phone application outside the ScrollRect subtree must not trigger fallback scrolling or a scene search.");
+        pad.dpad.down.wasPressedThisFrame = false;
+        pad.rightStick.value = new FakeVector { y = -1 };
+        scroller.Tick(true, 0.1f);
+        Check(list.Writes == 1 && UnityEngine.Object.SearchCount == 1,
+            "Analog scrolling must retain the unique-phone-list fallback when selection is elsewhere in the phone hierarchy.");
     }
 
     private static void RunStickChecks()
