@@ -57,17 +57,25 @@ production project.
   `UIContentPanel.Navigate(Vector2)` override before installation, and leaves
   other panels to the game. Enable **Phone home navigation repair
   (experimental)** and reopen the phone.
-- [ ] **Not implemented by S1CORE:** general app-page or modal focus,
-  a managed nested focus stack, or explicit restoration of the previous home
-  selection. Native home selection behavior is retained; removal of the
-  selected icon falls back to the nearest remaining app.
-- [x] **Partial input isolation:** Harmony postfixes track the native
-  `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)` state. S1CORE's
-  Chassis horn and hazard hotkeys are suppressed while either phone canvas is
-  open and resume after both close. This does not route or suppress arbitrary
-  third-party mod hotkeys, movement, camera, attack, or vehicle input.
-- [ ] **Not implemented:** context-aware input isolation for all gameplay,
-  mod hotkeys, modal dialogs, and controller-action-registry clients.
+- [x] **Implemented, limited scope:** `PhoneHomeNavigation` remembers the
+  selected home application and restores it when the home canvas reopens,
+  selecting the nearest available replacement if the remembered icon vanished.
+- [x] **Implemented API, not universally runtime-integrated:** the shared
+  `ControllerUiFocusManager` provides disposable nested scopes, selection
+  restoration, default selection, scroll-state callbacks, and containment
+  predicates. It currently has regression tests only; production code does not
+  connect it to application pages, modal dialogs, dropdowns, inventory,
+  computers, or mod configuration panels. Do not treat the reusable service as
+  completed focus management.
+- [x] **Partial input routing:** Harmony postfixes track
+  `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)`. While either
+  canvas is open, S1CORE switches `ControllerActionRegistry` to the phone
+  context and gates its SimpleCall and Chassis horn/hazard adapters; these
+  adapters resume when both canvases close. The `ControllerInputContextRouter`
+  is connected to that phone context, not to native game action maps.
+- [ ] **Not implemented:** context-aware suppression of base-game movement,
+  camera, combat, vehicle, construction, or arbitrary third-party mod inputs.
+  Do not disable broad Unity input queries without verified action ownership.
 - [ ] **Runtime-unverified:** graph reachability in the actual game UI, native
   Harmony patch compatibility, and whether vanilla focus restoration handles
   S1API/Sideload app close and nested modals.
@@ -102,6 +110,11 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
   Quantum Storage, or other listed mods.
 - [ ] **Runtime-unverified:** Xbox, PlayStation, generic pad and Steam Input
   behavior; no physical controller test was available.
+- [ ] **Source inspection only:** public Chassis and SimpleCall action methods
+  and existing Sideload phone integration were reviewed. Inspected VNitro,
+  Rollin, and Thor's Hammer actions poll keyboard/game input inline; no safe
+  public action handler was established for those source revisions. No adapter
+  is claimed for any additional mod from source inspection alone.
 
 ## First-person rendering and self-hit
 

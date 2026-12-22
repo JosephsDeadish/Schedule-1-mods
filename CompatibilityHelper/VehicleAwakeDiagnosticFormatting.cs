@@ -102,8 +102,8 @@ internal static class VehicleAwakeDiagnosticFormatting
         }
         catch (Exception ex)
         {
-            Exception failure = ex is TargetInvocationException { InnerException: not null } invocation
-                ? invocation.InnerException : ex;
+            Exception failure = ex is TargetInvocationException { InnerException: Exception inner }
+                ? inner : ex;
             return $"(unavailable: {failure.GetType().Name})";
         }
     }
