@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace CompatibilityHelper;
@@ -66,6 +67,9 @@ internal sealed class LocalHeldItemVisibility
         { "Il2CppScheduleOne.PlayerScripts.Player", "ScheduleOne.PlayerScripts.Player" };
     private static readonly string[] RendererTypeNames =
         { "Il2CppUnityEngine.Renderer", "UnityEngine.Renderer" };
+    private static readonly ConcurrentDictionary<Type, PropertyInfo> EnabledProperties = new();
+    private static readonly ConcurrentDictionary<(Type Equippable, Type Renderer), MethodInfo>
+        RendererComponentMethods = new();
 
     private readonly ConditionalRendererVisibility visibility = new();
     private readonly Action<string> warningLogger;
@@ -106,12 +110,8 @@ internal sealed class LocalHeldItemVisibility
             foreach (object renderer in Enumerate(components))
             {
                 currentReflectionOperation = $"Property {renderer.GetType().FullName}.enabled Get/Set";
-                PropertyInfo enabledProperty = renderer.GetType().GetProperty("enabled", InstanceMembers)
-                    ?? throw new MissingMemberException(renderer.GetType().FullName, "enabled");
-                if (enabledProperty.PropertyType != typeof(bool)
-                    || enabledProperty.GetMethod == null
-                    || enabledProperty.SetMethod == null)
-                    throw new MissingMemberException(renderer.GetType().FullName, "writable Boolean enabled");
+                PropertyInfo enabledProperty = EnabledProperties.GetOrAdd(
+                    renderer.GetType(), ResolveEnabledProperty);
                 targets.Add((() =>
                 {
                     currentReflectionOperation = $"Property {renderer.GetType().FullName}.enabled Get";
@@ -156,19 +156,40 @@ internal sealed class LocalHeldItemVisibility
 
     private static object? FindRenderers(object equippable, Type rendererType)
     {
-        MethodInfo? typed = equippable.GetType().GetMethod("GetComponentsInChildren",
+        MethodInfo method = RendererComponentMethods.GetOrAdd(
+            (equippable.GetType(), rendererType),
+            key => ResolveRendererComponentMethod(key.Equippable, key.Renderer));
+        object[] arguments = method.GetParameters().Length == 2
+            ? new object[] { rendererType, true }
+            : new object[] { true };
+        return method.Invoke(equippable, arguments);
+    }
+
+    private static MethodInfo ResolveRendererComponentMethod(Type equippableType, Type rendererType)
+    {
+        MethodInfo? typed = equippableType.GetMethod("GetComponentsInChildren",
             InstanceMembers, null, new[] { typeof(Type), typeof(bool) }, null);
         if (typed != null)
-            return typed.Invoke(equippable, new object[] { rendererType, true });
+            return typed;
 
-        MethodInfo? generic = equippable.GetType().GetMethods(InstanceMembers)
+        MethodInfo? generic = equippableType.GetMethods(InstanceMembers)
             .FirstOrDefault(method => method.Name == "GetComponentsInChildren"
                 && method.IsGenericMethodDefinition
                 && method.GetParameters() is { Length: 1 } parameters
                 && parameters[0].ParameterType == typeof(bool));
-        if (generic == null)
-            throw new MissingMethodException(equippable.GetType().FullName, "GetComponentsInChildren(Renderer)");
-        return generic.MakeGenericMethod(rendererType).Invoke(equippable, new object[] { true });
+        return generic?.MakeGenericMethod(rendererType)
+            ?? throw new MissingMethodException(equippableType.FullName, "GetComponentsInChildren(Renderer)");
+    }
+
+    private static PropertyInfo ResolveEnabledProperty(Type type)
+    {
+        PropertyInfo property = type.GetProperty("enabled", InstanceMembers)
+            ?? throw new MissingMemberException(type.FullName, "enabled");
+        if (property.PropertyType != typeof(bool)
+            || property.GetMethod == null
+            || property.SetMethod == null)
+            throw new MissingMemberException(type.FullName, "writable Boolean enabled");
+        return property;
     }
 
     private static IEnumerable<object> Enumerate(object? items)

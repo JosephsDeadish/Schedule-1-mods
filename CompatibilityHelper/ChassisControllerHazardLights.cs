@@ -13,6 +13,10 @@ internal static class ChassisControllerHazardLights
         new(() => FindType("ScheduleOne.GameInput", "Il2CppScheduleOne.GameInput"));
     private static readonly AssemblyAwareCache<Type> ChassisApiType =
         new(() => FindType("Chassis.Api.ChassisApi"));
+    private static readonly AssemblyAwareCache<MethodInfo> SetIndicatorMethod =
+        new(() => FindIndicatorMethod("SetIndicator", typeof(void), 2));
+    private static readonly AssemblyAwareCache<MethodInfo> IndicatorMethod =
+        new(() => FindIndicatorMethod("Indicator", typeof(int), 1));
     private static readonly ConcurrentDictionary<(Type Type, string ControlName), GamepadAccessorsResult>
         GamepadAccessorsByTypeAndControl = new();
     private static Action<string>? logger;
@@ -67,33 +71,15 @@ internal static class ChassisControllerHazardLights
             if (networkVehicle == null)
                 return;
 
-            Type? chassisApi = ChassisApiType.Value;
-            if (chassisApi == null)
-            {
-                WarnOnce("Chassis controller hazard lights require the Chassis mod's public API.");
-                return;
-            }
-
-            MethodInfo[] setCandidates = chassisApi.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Where(method => method.Name == "SetIndicator"
-                    && method.ReturnType == typeof(void)
-                    && method.GetParameters() is { Length: 2 } parameters
-                    && parameters[0].ParameterType.Name == "LandVehicle"
-                    && parameters[1].ParameterType == typeof(int))
-                .ToArray();
-            MethodInfo[] getCandidates = chassisApi.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Where(method => method.Name == "Indicator"
-                    && method.ReturnType == typeof(int)
-                    && method.GetParameters() is { Length: 1 } parameters
-                    && parameters[0].ParameterType.Name == "LandVehicle")
-                .ToArray();
-            if (setCandidates.Length != 1 || getCandidates.Length != 1)
+            MethodInfo? setIndicator = SetIndicatorMethod.Value;
+            MethodInfo? indicator = IndicatorMethod.Value;
+            if (setIndicator == null || indicator == null)
             {
                 WarnOnce("Chassis controller hazard lights skipped because the public indicator API was not recognized.");
                 return;
             }
 
-            Type vehicleType = setCandidates[0].GetParameters()[0].ParameterType;
+            Type vehicleType = setIndicator.GetParameters()[0].ParameterType;
             object? vehicle = vehicleType.IsInstanceOfType(networkVehicle)
                 ? networkVehicle
                 : GetComponent(networkVehicle, vehicleType);
@@ -117,13 +103,27 @@ internal static class ChassisControllerHazardLights
                     isTyping: false))
                 return;
 
-            int side = (int)getCandidates[0].Invoke(null, new[] { vehicle })!;
-            setCandidates[0].Invoke(null, new object[] { vehicle, side == 2 ? 0 : 2 });
+            int side = (int)indicator.Invoke(null, new[] { vehicle })!;
+            setIndicator.Invoke(null, new object[] { vehicle, side == 2 ? 0 : 2 });
         }
         catch (Exception ex)
         {
             WarnOnce($"Chassis controller hazard lights stopped after an API check failed ({ex.GetType().Name}).");
         }
+    }
+
+    private static MethodInfo? FindIndicatorMethod(string name, Type returnType, int parameterCount)
+    {
+        Type? chassisApi = ChassisApiType.Value;
+        MethodInfo[] candidates = chassisApi?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(method => method.Name == name
+                && method.ReturnType == returnType
+                && method.GetParameters() is var parameters
+                && parameters.Length == parameterCount
+                && parameters[0].ParameterType.Name == "LandVehicle"
+                && (parameterCount == 1 || parameters[1].ParameterType == typeof(int)))
+            .ToArray() ?? Array.Empty<MethodInfo>();
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 
     private static GamepadAccessorsResult ResolveGamepadAccessors(Type type, string controlName)

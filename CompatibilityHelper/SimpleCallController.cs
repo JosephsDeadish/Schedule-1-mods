@@ -16,6 +16,10 @@ internal static class SimpleCallController
         new(() => FindType("ScheduleOne.GameInput", "Il2CppScheduleOne.GameInput"));
     private static readonly AssemblyAwareCache<Type> CallControllerType =
         new(() => FindType("SimpleCall.Controllers.DealerCallController"));
+    private static readonly AssemblyAwareCache<MethodInfo> GameObjectFindMethod =
+        new(ResolveGameObjectFindMethod);
+    private static readonly AssemblyAwareCache<MethodInfo> DealerCallMethod =
+        new(ResolveDealerCallMethod);
     private static readonly ConcurrentDictionary<(Type Type, string ControlName), GamepadButtonAccessorsResult>
         GamepadButtonAccessorsByTypeAndControl = new();
     private static Action<string>? logger;
@@ -58,9 +62,7 @@ internal static class SimpleCallController
                 || OnFootBodyViewRuntime.ReadMember(gameInputType, null, "IsTyping", isStatic: true) is not false)
                 return false;
 
-            Type? gameObjectType = GameObjectType.Value;
-            MethodInfo? find = gameObjectType?.GetMethod(
-                "Find", PublicStatic, null, new[] { typeof(string) }, null);
+            MethodInfo? find = GameObjectFindMethod.Value;
             object? callButton = find?.Invoke(null, new object[] { ButtonObjectName });
             bool callButtonActive = callButton != null
                 && OnFootBodyViewRuntime.ReadMember(
@@ -72,19 +74,14 @@ internal static class SimpleCallController
                     isTyping: false))
                 return false;
 
-            Type? callControllerType = CallControllerType.Value;
-            MethodInfo[] candidates = callControllerType?.GetMethods(PublicStatic)
-                .Where(method => method.Name == "CallDealerToPlayer"
-                    && method.ReturnType == typeof(void)
-                    && method.GetParameters().Length == 0)
-                .ToArray() ?? Array.Empty<MethodInfo>();
-            if (candidates.Length != 1)
+            MethodInfo? callDealer = DealerCallMethod.Value;
+            if (callDealer == null)
             {
                 WarnOnce("SimpleCall controller action skipped because its public CallDealerToPlayer API was not recognized.");
                 return false;
             }
 
-            candidates[0].Invoke(null, null);
+            callDealer.Invoke(null, null);
             return true;
         }
         catch (Exception ex)
@@ -92,6 +89,19 @@ internal static class SimpleCallController
             WarnOnce($"SimpleCall controller action stopped after an API check failed ({ex.GetType().Name}).");
             return false;
         }
+    }
+
+    private static MethodInfo? ResolveGameObjectFindMethod()
+        => GameObjectType.Value?.GetMethod("Find", PublicStatic, null, new[] { typeof(string) }, null);
+
+    private static MethodInfo? ResolveDealerCallMethod()
+    {
+        MethodInfo[] candidates = CallControllerType.Value?.GetMethods(PublicStatic)
+            .Where(method => method.Name == "CallDealerToPlayer"
+                && method.ReturnType == typeof(void)
+                && method.GetParameters().Length == 0)
+            .ToArray() ?? Array.Empty<MethodInfo>();
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 
     private static GamepadButtonAccessorsResult ResolveGamepadButtonAccessors(Type type, string controlName)

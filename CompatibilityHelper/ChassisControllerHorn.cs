@@ -13,6 +13,7 @@ internal static class ChassisControllerHorn
         new(() => FindType("ScheduleOne.GameInput", "Il2CppScheduleOne.GameInput"));
     private static readonly AssemblyAwareCache<Type> ChassisApiType =
         new(() => FindType("Chassis.Api.ChassisApi"));
+    private static readonly AssemblyAwareCache<MethodInfo> HonkMethod = new(FindHonkMethod);
     private static readonly ConcurrentDictionary<(Type Type, string ControlName), GamepadAccessorsResult>
         GamepadAccessorsByTypeAndControl = new();
     private static Action<string>? logger;
@@ -71,27 +72,13 @@ internal static class ChassisControllerHorn
             if (networkVehicle == null)
                 return;
 
-            Type? chassisApi = ChassisApiType.Value;
-            if (chassisApi == null)
-            {
-                WarnOnce("Chassis controller horn requires the Chassis mod's public API.");
-                return;
-            }
-
-            MethodInfo[] candidates = chassisApi.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Where(method => method.Name == "Honk"
-                    && method.ReturnType == typeof(void)
-                    && method.GetParameters() is { Length: 2 } parameters
-                    && parameters[0].ParameterType.Name == "LandVehicle"
-                    && parameters[1].ParameterType == typeof(bool))
-                .ToArray();
-            if (candidates.Length != 1)
+            MethodInfo? honk = HonkMethod.Value;
+            if (honk == null)
             {
                 WarnOnce("Chassis controller horn skipped because the public ChassisApi.Honk signature was not recognized.");
                 return;
             }
 
-            MethodInfo honk = candidates[0];
             Type vehicleType = honk.GetParameters()[0].ParameterType;
             object? vehicle = vehicleType.IsInstanceOfType(networkVehicle)
                 ? networkVehicle
@@ -122,6 +109,19 @@ internal static class ChassisControllerHorn
         {
             WarnOnce($"Chassis controller horn stopped after an API check failed ({ex.GetType().Name}).");
         }
+    }
+
+    private static MethodInfo? FindHonkMethod()
+    {
+        Type? chassisApi = ChassisApiType.Value;
+        MethodInfo[] candidates = chassisApi?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(method => method.Name == "Honk"
+                && method.ReturnType == typeof(void)
+                && method.GetParameters() is { Length: 2 } parameters
+                && parameters[0].ParameterType.Name == "LandVehicle"
+                && parameters[1].ParameterType == typeof(bool))
+            .ToArray() ?? Array.Empty<MethodInfo>();
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 
     private static GamepadAccessorsResult ResolveGamepadAccessors(Type type, string controlName)
