@@ -59,6 +59,19 @@ public sealed class ControllerUiFocusManager
         nextId++;
     }
 
+    internal void Abandon(IDisposable scope)
+    {
+        if (scope is Scope token)
+            token.Abandon(this);
+    }
+
+    private void Abandon(long id)
+    {
+        int index = stack.FindLastIndex(frame => frame.Id == id);
+        if (index >= 0)
+            stack.RemoveAt(index);
+    }
+
     private static void Capture(Frame frame)
     {
         try
@@ -155,5 +168,10 @@ public sealed class ControllerUiFocusManager
         private readonly long id;
         internal Scope(ControllerUiFocusManager owner, long id) { this.owner = owner; this.id = id; }
         public void Dispose() => Interlocked.Exchange(ref owner, null)?.Pop(id);
+        internal void Abandon(ControllerUiFocusManager expectedOwner)
+        {
+            if (ReferenceEquals(owner, expectedOwner))
+                Interlocked.Exchange(ref owner, null)?.Abandon(id);
+        }
     }
 }

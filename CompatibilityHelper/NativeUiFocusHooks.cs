@@ -99,8 +99,6 @@ internal static class NativeUiFocusHooks
         {
             ClearActiveScreen(abandonFocus: true);
             activeScreen = screen;
-            if (!PhoneUiInputContext.IsPhoneOpen)
-                uiContextScope = ControllerInputContextRouter.Shared.Push("ui");
             NativeGameInputIntegration.ClearGameplayAxes();
         }
 
@@ -109,7 +107,7 @@ internal static class NativeUiFocusHooks
         {
             while (scopes.Count > existing + 1)
             {
-                scopes[^1].FocusScope.Dispose();
+                DisposePanelScope(scopes[^1]);
                 scopes.RemoveAt(scopes.Count - 1);
             }
             return;
@@ -129,7 +127,6 @@ internal static class NativeUiFocusHooks
 
     private static IDisposable PushPanelFocus(object screen, object panel)
     {
-        Type? selectableType = SelectableType.Value;
         return ControllerUiFocusManager.Shared.Push(
             panel,
             () => Read(panel, "CurrentSelectedSelectable"),
@@ -220,13 +217,14 @@ internal static class NativeUiFocusHooks
         bool hadActiveScreen = activeScreen != null;
         if (abandonFocus)
         {
-            ControllerUiFocusManager.Shared.Reset();
+            for (int i = scopes.Count - 1; i >= 0; i--)
+                ControllerUiFocusManager.Shared.Abandon(scopes[i].FocusScope);
             scopes.Clear();
         }
         else
         {
             for (int i = scopes.Count - 1; i >= 0; i--)
-                try { scopes[i].FocusScope.Dispose(); } catch { }
+                try { DisposePanelScope(scopes[i]); } catch { }
             scopes.Clear();
         }
         uiContextScope?.Dispose();
@@ -237,6 +235,27 @@ internal static class NativeUiFocusHooks
             NativeGameInputIntegration.ClearGameplayAxes();
             PhoneUiInputContext.SyncActionRegistryContext();
         }
+    }
+
+    internal static void SyncInputContext()
+    {
+        bool needsUiContext = HasActiveScreen && !PhoneUiInputContext.IsPhoneOpen;
+        if (needsUiContext && uiContextScope == null)
+            uiContextScope = ControllerInputContextRouter.Shared.Push("ui");
+        else if (!needsUiContext && uiContextScope != null)
+        {
+            uiContextScope.Dispose();
+            uiContextScope = null;
+        }
+    }
+
+    private static void DisposePanelScope(PanelScope scope)
+    {
+        ControllerUiFocusManager manager = ControllerUiFocusManager.Shared;
+        if (Same(manager.ActiveScope, scope.Panel))
+            scope.FocusScope.Dispose();
+        else
+            manager.Abandon(scope.FocusScope);
     }
 
     private static MethodInfo? ExactMethod(Type type, string name, Type result, Type[] parameters)

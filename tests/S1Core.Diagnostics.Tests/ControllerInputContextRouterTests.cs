@@ -20,6 +20,14 @@ internal static class ControllerInputContextRouterTests
             Check(router.ActiveContext == "phone", "Active UI scope must remain above changing base contexts.");
         }
         Check(router.ActiveContext == "vehicle", "Closing phone scope should restore current scene context.");
+        IDisposable phoneWithActiveUi = router.Push("phone");
+        IDisposable uiWithinPhone = router.Push("ui");
+        phoneWithActiveUi.Dispose();
+        Check(router.ActiveContext == "ui",
+            "An active non-phone UI must retain input suppression when the phone closes.");
+        uiWithinPhone.Dispose();
+        Check(router.ActiveContext == "vehicle",
+            "Closing the remaining UI scope must restore the current gameplay context.");
         router.Reset();
         Check(router.ActiveContext == "gameplay", "Reset after scene/device changes must restore gameplay context.");
         Console.WriteLine("Controller input context routing checks passed.");

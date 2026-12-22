@@ -83,6 +83,32 @@ internal static class ControllerUiFocusManagerTests
         Check(manager.ActiveScope == null,
             "Resetting for a scene change must invalidate scopes and stale disposal tokens.");
 
+        object baseScope = new(), baseSelection = new();
+        object nativeScope = new(), nativeSelection = new();
+        object externalScope = new(), externalSelection = new();
+        selected = baseSelection;
+        IDisposable baseToken = manager.Push(baseScope, () => selected,
+            candidate => ReferenceEquals(candidate, baseSelection),
+            candidate => selected = candidate,
+            contains: candidate => ReferenceEquals(candidate, baseSelection));
+        IDisposable nativeToken = manager.Push(nativeScope, () => selected,
+            candidate => ReferenceEquals(candidate, nativeSelection),
+            candidate => selected = candidate,
+            contains: candidate => ReferenceEquals(candidate, nativeSelection));
+        IDisposable externalToken = manager.Push(externalScope, () => selected,
+            candidate => ReferenceEquals(candidate, externalSelection),
+            candidate => selected = candidate,
+            contains: candidate => ReferenceEquals(candidate, externalSelection));
+        manager.Abandon(nativeToken);
+        Check(ReferenceEquals(manager.ActiveScope, externalScope)
+            && manager.AllowsSelection(externalSelection),
+            "Abandoning a UI-owned scope must preserve unrelated active focus scopes.");
+        externalToken.Dispose();
+        Check(ReferenceEquals(manager.ActiveScope, baseScope)
+            && ReferenceEquals(selected, baseSelection),
+            "Disposing the unrelated scope must still restore the surviving base scope.");
+        baseToken.Dispose();
+
         Console.WriteLine("Controller UI focus manager checks passed.");
     }
 

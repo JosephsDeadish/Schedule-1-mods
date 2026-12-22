@@ -27,6 +27,7 @@ internal static class PhoneUiInputContext
 
     internal static void SyncActionRegistryContext()
     {
+        NativeUiFocusHooks.SyncInputContext();
         ControllerActionRegistry registry = ControllerActionRegistry.Shared;
         bool applyContext = state.IsPhoneOpen || NativeUiFocusHooks.HasActiveScreen;
         if (applyContext && !registryContextApplied)
