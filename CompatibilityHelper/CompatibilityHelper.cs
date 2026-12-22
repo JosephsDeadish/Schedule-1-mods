@@ -82,8 +82,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     private OnFootBodyViewController? onFootBodyView;
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
-    private CooperativeWorkExecutor? harmonyScan;
-    private CooperativeWorkExecutor? controllerPatternScan;
+    private MainThreadWorkScheduler? workScheduler;
+    private string currentScene = "unknown";
+    private MelonPreferences_Entry<int> schedulerBudgetMilliseconds = null!;
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
     private bool controllerPatternScanStarted;
@@ -113,6 +114,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         controllerActionRegistryEnabled = CreatePreference(preferences, legacyPreferences,
             "ControllerActionRegistry", false,
             "Enable shared controller actions", "Polls third-party actions registered with ControllerActionRegistry in the active context.");
+        schedulerBudgetMilliseconds = preferences.CreateEntry("RecoveryWorkSchedulerBudgetMs", 2,
+            "Cooperative work budget (ms)", "Main-thread budget for deferred optional maintenance; clamped to 1–8 ms.");
         chassisHornButton = preferences.CreateEntry("RecoveryChassisHornButton", "buttonNorth",
             "Chassis horn Gamepad control", "Input System Gamepad control property name.");
         chassisHazardLightsButton = preferences.CreateEntry("RecoveryChassisHazardLightsButton", "buttonWest",
@@ -167,10 +170,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void InitializeOptionalRuntime()
     {
-        harmonyScan = new CooperativeWorkExecutor(32, TimeSpan.FromMilliseconds(2),
-            ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
-        controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
-            ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
+        workScheduler = new MainThreadWorkScheduler(
+            ex => LoggerInstance.Warning($"Deferred maintenance work failed: {ex.GetType().Name}: {ex.Message}"));
         ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
         ControllerActionRegistry.Shared.SetActivityReporter(
             activity => mainThreadStallWatchdog?.SetActivity(activity));
@@ -298,8 +299,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             UpdateCore();
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
-            harmonyScan?.Tick();
-            controllerPatternScan?.Tick();
+            workScheduler?.Tick(TimeSpan.FromMilliseconds(
+                    Math.Clamp(schedulerBudgetMilliseconds.Value, 1, 8)),
+                maximumSteps: 32, currentScene, IsLoadingScene(currentScene));
         }
         finally
         {
@@ -650,8 +652,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Cleanup("frame-rate settings", RestoreCap);
         Cleanup("diagnostic work", () =>
         {
-            harmonyScan?.Cancel();
-            controllerPatternScan?.Cancel();
+            workScheduler?.CancelOwner("diagnostic");
             mainThreadStallWatchdog?.Dispose();
             mainThreadStallWatchdog = null;
         });
@@ -668,10 +669,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             modCallbackWarningLogger ?? (_ => { }),
             modCallbackActivityReporter ?? (_ => { }));
         ControllerUiFocusManager.Shared.Reset();
-        harmonyScan?.Cancel();
-        harmonyScan = null;
-        controllerPatternScan?.Cancel();
-        controllerPatternScan = null;
+        workScheduler?.CancelOwner("diagnostic");
+        workScheduler = null;
         ExpansionMapMarkers.Shutdown();
         InkubatorControllerRotation.Configure(false);
         mainThreadStallWatchdog?.Dispose();
@@ -687,6 +686,9 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         if (recoveryMode?.IsActive != true || stabilitySafeMode.Value)
             return;
+        if (!string.Equals(currentScene, sceneName, StringComparison.Ordinal))
+            workScheduler?.CancelScene(currentScene);
+        currentScene = sceneName;
         ControllerUiFocusManager.Shared.Reset();
         ControllerInputContextRouter.Shared.Reset();
         PhoneUiInputContext.Reset();
@@ -702,6 +704,9 @@ public sealed class CompatibilityHelperMod : MelonMod
             pendingScenes.Clear();
             return;
         }
+
+        private static bool IsLoadingScene(string sceneName)
+            => sceneName.Contains("loading", StringComparison.OrdinalIgnoreCase);
 
         if (pendingScenes.Count == 32)
             pendingScenes.RemoveAt(0);
@@ -771,8 +776,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         if (!controllerPatternScanStarted)
         {
-            if (controllerPatternScan == null
-                || !controllerPatternScan.TryStart(CollectControllerInputFindings().GetEnumerator()))
+            if (workScheduler == null
+                || !workScheduler.Submit("diagnostic", "controller-input-inventory", currentScene,
+                    ScheduledWorkPriority.Low, TimeSpan.FromSeconds(10),
+                    CollectControllerInputFindings().GetEnumerator()))
             {
                 LoggerInstance.Msg("Controller input pattern inventory could not start; S1CORE may be shutting down.");
                 return;
@@ -808,9 +815,11 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void StartHarmonyScan(string name, IEnumerable<object?> scan)
     {
-        if (harmonyScan == null || !harmonyScan.TryStart(scan.GetEnumerator()))
+        if (workScheduler == null
+            || !workScheduler.Submit("diagnostic", $"harmony-{name}", currentScene,
+                ScheduledWorkPriority.Low, TimeSpan.FromSeconds(10), scan.GetEnumerator()))
         {
-            LoggerInstance.Msg($"Harmony {name} scan not started: another Harmony scan is already running or S1CORE is shutting down.");
+            LoggerInstance.Msg($"Harmony {name} scan not started: S1CORE may be shutting down.");
             return;
         }
         LoggerInstance.Msg($"Harmony {name} scan started; results will be logged over multiple frames.");

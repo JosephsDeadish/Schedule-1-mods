@@ -72,6 +72,7 @@ FrameStatisticsScratchTests.Run();
 FrameStatisticsStallTests.Run();
 ManagedMemoryDiagnosticsTests.Run();
 CooperativeHarmonyTests.Run();
+MainThreadWorkSchedulerTests.Run();
 
 int targetFrameRate = 60;
 int capWrites = 0;
