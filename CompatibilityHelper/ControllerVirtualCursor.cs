@@ -45,8 +45,20 @@ internal sealed class ControllerVirtualCursor
 
     internal void Tick(bool enabled, float movementSpeed, float deadzone, float acceleration)
     {
+        if (!enabled)
+        {
+            if (active || requested || previousContext != null)
+            {
+                Deactivate();
+                requested = false;
+                previousContext = null;
+                cancelWasPressed = false;
+            }
+            return;
+        }
+
         string context = contexts.ActiveContext;
-        if (!enabled || string.Equals(context, "gameplay", StringComparison.OrdinalIgnoreCase)
+        if (string.Equals(context, "gameplay", StringComparison.OrdinalIgnoreCase)
             || string.Equals(context, "menu", StringComparison.OrdinalIgnoreCase))
         {
             Deactivate();
