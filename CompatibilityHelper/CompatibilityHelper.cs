@@ -767,6 +767,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             workScheduler?.CancelOwner("diagnostic");
             workScheduler?.CancelOwner("gameplay-maintenance");
+            ExpansionMapMarkers.Shutdown();
+            nextMapMarkerMaintenanceAt = 0;
             mainThreadStallWatchdog?.Dispose();
             mainThreadStallWatchdog = null;
         });
