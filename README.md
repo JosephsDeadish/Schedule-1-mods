@@ -119,6 +119,19 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   also use the dependency-free controller interop API to detect a connected
   gamepad, poll existing Unity Input System actions, and retrieve binding
   display text for a control scheme.
+- An opt-in **Phone home navigation repair (experimental)** can replace
+  directional navigation only for the phone's native home `UIContentPanel`.
+  It discovers active, selectable app icons from their live layout, skips
+  hidden/disabled icons, uses native panel selection and scroll-to-selection,
+  and falls back through sibling order where a directional neighbor is absent.
+  The navigation graph is cached until the icon order, position or eligibility
+  changes. It does not manage focus inside app pages, modal dialogs or dropdowns;
+  those remain with the game and app integrations. Reopen the phone after
+  enabling it. This hook has not been validated in a live game session.
+- Phone open-state hooks also pause S1CORE's Chassis horn and hazard hotkeys
+  while the native home screen or app canvas is open, then allow them again
+  after both canvases close. This is limited to S1CORE's vehicle adapters; it
+  does not suppress base-game controls or third-party mod hotkeys.
 - Settings are stored through MelonPreferences in
   `UserData/MelonPreferences.cfg` under `[S1CORE]`. The same preferences can
   appear in ModSettings and Mod Manager & Phone App.

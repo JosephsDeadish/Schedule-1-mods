@@ -3,6 +3,7 @@ using CompatibilityHelper;
 ExpansionLandmarkMarkerTests.Run();
 ControllerInputPatternScannerTests.Run();
 PhoneHomeNavigationTests.Run();
+PhoneUiOpenStateTests.Run();
 Check(InkubatorRotationMath.DeltaDegrees(true, false, 0.1f) == -9f,
     "Inkubator's left shoulder must rotate the preview left at 90 degrees per second.");
 Check(InkubatorRotationMath.DeltaDegrees(false, true, 0.1f) == 9f,

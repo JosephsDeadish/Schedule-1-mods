@@ -63,6 +63,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
     private Action<string>? phoneNavigationLogger;
+    private Action<string>? phoneInputContextLogger;
     private OnFootBodyViewController? onFootBodyView;
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
@@ -146,6 +147,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         phoneNavigationLogger = message => LoggerInstance.Warning(message);
+        phoneInputContextLogger = message => LoggerInstance.Msg(message);
         localHeldItemVisibility = new LocalHeldItemVisibility(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message),
@@ -290,8 +292,11 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void UpdateCore()
     {
         ExpansionMapMarkers.Tick();
-        ChassisControllerHazardLights.Tick(controllerChassisHazard.Value, controllerChassisHazardButton.Value,
-            message => LoggerInstance.Warning(message));
+        PhoneUiInputContext.Update(HarmonyInstance, phoneInputContextLogger!);
+        bool gameplayControllerActionsAllowed = !PhoneUiInputContext.IsPhoneOpen;
+        if (gameplayControllerActionsAllowed)
+            ChassisControllerHazardLights.Tick(controllerChassisHazard.Value, controllerChassisHazardButton.Value,
+                message => LoggerInstance.Warning(message));
         bool simpleCallActionTriggered = SimpleCallController.Tick(controllerSimpleCall.Value,
             controllerSimpleCallButton.Value,
             message => LoggerInstance.Warning(message));
@@ -299,9 +304,10 @@ public sealed class CompatibilityHelperMod : MelonMod
             simpleCallActionTriggered,
             controllerSimpleCallButton.Value,
             controllerChassisHornButton.Value);
-        ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
-            sharedSimpleCallHornButton,
-            message => LoggerInstance.Warning(message));
+        if (gameplayControllerActionsAllowed)
+            ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
+                sharedSimpleCallHornButton,
+                message => LoggerInstance.Warning(message));
         InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
         if (controllerInkubatorRotation.Value)
             InkubatorControllerRotation.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));

@@ -13,6 +13,7 @@ internal static class PhoneHomeNavigationHooks
         "Il2CppScheduleOne.UISelectable", "ScheduleOne.UISelectable"));
     private static readonly AssemblyAwareCache<Type> ButtonType = new(() => FindType("UnityEngine.UI.Button"));
     private static readonly AssemblyAwareCache<Type> ScrollRectType = new(() => FindType("UnityEngine.UI.ScrollRect"));
+    private static readonly AssemblyAwareCache<Type> CanvasGroupType = new(() => FindType("UnityEngine.CanvasGroup"));
     private static PhoneHomeNavigation? navigation;
     private static bool installed;
     private static bool failed;
@@ -35,7 +36,7 @@ internal static class PhoneHomeNavigationHooks
         if (!enabled || installed || failed)
             return;
         Type? home = HomeType.Value, panel = PanelType.Value, selectable = SelectableType.Value,
-            button = ButtonType.Value, scrollRect = ScrollRectType.Value;
+            button = ButtonType.Value, scrollRect = ScrollRectType.Value, canvasGroup = CanvasGroupType.Value;
         if (home == null || panel == null || selectable == null || button == null || scrollRect == null)
             return;
         try
@@ -47,12 +48,16 @@ internal static class PhoneHomeNavigationHooks
                 && m.GetParameters()[0].ParameterType.FullName == "UnityEngine.Vector2").ToArray();
             if (activate == null || navigate.Length != 1)
                 throw new MissingMethodException("Phone home-screen navigation API was not found.");
-            navigation = new PhoneHomeNavigation(selectable, button, scrollRect);
+            if (!navigate[0].IsVirtual || navigate[0].GetBaseDefinition().Name != "Navigate"
+                || navigate[0].GetBaseDefinition().DeclaringType?.Name != "UIPanel")
+                throw new MissingMethodException("UIContentPanel.Navigate is not the expected UIPanel override.");
+            navigation = new PhoneHomeNavigation(panel, selectable, button, scrollRect, canvasGroup);
             harmony.Patch(activate, postfix: new HarmonyMethod(typeof(PhoneHomeNavigationHooks),
                 nameof(HomeActivePostfix)) { priority = Priority.Last });
             harmony.Patch(navigate[0], prefix: new HarmonyMethod(typeof(PhoneHomeNavigationHooks),
                 nameof(NavigatePrefix)) { priority = Priority.First });
             installed = true;
+            warningLogger("Experimental phone home navigation hooks installed for HomeScreen.SetCanvasActive and UIContentPanel.Navigate.");
         }
         catch (Exception ex)
         {

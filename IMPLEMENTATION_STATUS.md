@@ -50,13 +50,27 @@ production project.
 - [x] **Experimental, opt-in:** a home-screen `UIContentPanel.Navigate` hook
   uses current icon positions, registers eligible unowned `UISelectable`
   components, and requests native scroll-to-selection. It checks for newly
-  added or removed icons on navigation and leaves other panels to the game.
-  The directional cone is conservative and may not connect highly irregular
-  layouts. Enable **Phone home navigation repair (experimental)** and reopen
-  the phone.
+  added, removed, disabled, reordered, or moved icons on navigation and rebuilds
+  a cached directional graph only when that snapshot changes. A deterministic
+  sibling-order fallback avoids dead ends when no geometric neighbor exists.
+  The hook validates `HomeScreen.SetCanvasActive(bool)` and the
+  `UIContentPanel.Navigate(Vector2)` override before installation, and leaves
+  other panels to the game. Enable **Phone home navigation repair
+  (experimental)** and reopen the phone.
 - [ ] **Not implemented by S1CORE:** general app-page or modal focus,
-  guaranteed reachability of all irregular layouts, and explicit restoration
-  of the previous home selection. Native home selection behavior is retained.
+  a managed nested focus stack, or explicit restoration of the previous home
+  selection. Native home selection behavior is retained; removal of the
+  selected icon falls back to the nearest remaining app.
+- [x] **Partial input isolation:** Harmony postfixes track the native
+  `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)` state. S1CORE's
+  Chassis horn and hazard hotkeys are suppressed while either phone canvas is
+  open and resume after both close. This does not route or suppress arbitrary
+  third-party mod hotkeys, movement, camera, attack, or vehicle input.
+- [ ] **Not implemented:** context-aware input isolation for all gameplay,
+  mod hotkeys, modal dialogs, and controller-action-registry clients.
+- [ ] **Runtime-unverified:** graph reachability in the actual game UI, native
+  Harmony patch compatibility, and whether vanilla focus restoration handles
+  S1API/Sideload app close and nested modals.
 - [ ] **Runtime-unverified:** reaching every vanilla/modded app, dynamically
   registered apps, irregular grids, offscreen selection, focus return, and
   absence of competing native input.
