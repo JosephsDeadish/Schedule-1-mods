@@ -74,6 +74,14 @@ internal static class ControllerUiFocusManagerTests
             "If a previous control is destroyed or disabled, focus must fall back to a valid default.");
         homeToken.Dispose();
         Check(manager.ActiveScope == null, "Disposing the base focus scope must clear focus ownership.");
+        IDisposable staleToken = manager.Push(home,
+            () => selected,
+            candidate => ReferenceEquals(candidate, homeSelection),
+            candidate => selected = candidate);
+        manager.Reset();
+        staleToken.Dispose();
+        Check(manager.ActiveScope == null,
+            "Resetting for a scene change must invalidate scopes and stale disposal tokens.");
 
         Console.WriteLine("Controller UI focus manager checks passed.");
     }

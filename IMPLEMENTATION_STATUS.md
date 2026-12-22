@@ -63,10 +63,11 @@ production project.
 - [x] **Implemented API, not universally runtime-integrated:** the shared
   `ControllerUiFocusManager` provides disposable nested scopes, selection
   restoration, default selection, scroll-state callbacks, and containment
-  predicates. It currently has regression tests only; production code does not
-  connect it to application pages, modal dialogs, dropdowns, inventory,
-  computers, or mod configuration panels. Do not treat the reusable service as
-  completed focus management.
+  predicates. Its active scopes are reset at Melon deinitialization and scene
+  changes to invalidate stale tokens; production code does not yet connect it
+  to application pages, modal dialogs, dropdowns, inventory, computers, or mod
+  configuration panels. Do not treat lifecycle cleanup or the reusable service
+  as completed focus management.
 - [x] **Partial input routing:** Harmony postfixes track
   `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)`. While either
   canvas is open, S1CORE switches `ControllerActionRegistry` to the phone

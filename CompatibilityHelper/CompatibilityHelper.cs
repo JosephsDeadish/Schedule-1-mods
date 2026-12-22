@@ -547,6 +547,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     public override void OnDeinitializeMelon()
     {
         runtimeInitialized = false;
+        ControllerUiFocusManager.Shared.Reset();
         harmonyScan?.Cancel();
         harmonyScan = null;
         controllerPatternScan?.Cancel();
@@ -564,6 +565,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        ControllerUiFocusManager.Shared.Reset();
         ControllerInputContextRouter.Shared.Reset();
         PhoneUiInputContext.Reset();
         ControllerActionRegistry.Shared.SetActiveContext(null);
