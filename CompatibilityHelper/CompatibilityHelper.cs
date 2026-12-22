@@ -689,6 +689,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (!string.Equals(currentScene, sceneName, StringComparison.Ordinal))
             workScheduler?.CancelScene(currentScene);
         currentScene = sceneName;
+        controllerPatternScanStarted = false;
+        controllerPatternScanComplete = false;
+        controllerInputFindings.Clear();
         ControllerUiFocusManager.Shared.Reset();
         ControllerInputContextRouter.Shared.Reset();
         PhoneUiInputContext.Reset();
@@ -705,14 +708,14 @@ public sealed class CompatibilityHelperMod : MelonMod
             return;
         }
 
-        private static bool IsLoadingScene(string sceneName)
-            => sceneName.Contains("loading", StringComparison.OrdinalIgnoreCase);
-
         if (pendingScenes.Count == 32)
             pendingScenes.RemoveAt(0);
 
         pendingScenes.Add(new PendingScene(buildIndex, sceneName, System.Diagnostics.Stopwatch.GetTimestamp()));
     }
+
+    private static bool IsLoadingScene(string sceneName)
+        => sceneName.Contains("loading", StringComparison.OrdinalIgnoreCase);
 
     public override void OnSceneWasInitialized(int buildIndex, string sceneName)
     {

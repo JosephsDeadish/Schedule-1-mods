@@ -25,6 +25,7 @@ internal sealed class MainThreadWorkScheduler
 {
     private readonly object sync = new();
     private readonly List<WorkItem> queue = new();
+    private readonly HashSet<WorkItem> running = new();
     private readonly Dictionary<(string Owner, string Key), WorkItem> coalesced = new();
     private readonly Action<Exception> reportError;
     private readonly Func<long> timestamp;
@@ -91,7 +92,8 @@ internal sealed class MainThreadWorkScheduler
                 return false;
             queue.Remove(item);
             cancelled++;
-            Dispose(item.Work);
+            if (!item.IsRunning)
+                Dispose(item.Work);
             return true;
         }
     }
@@ -129,6 +131,7 @@ internal sealed class MainThreadWorkScheduler
                 if (item == null)
                     break;
                 item.IsRunning = true;
+                running.Add(item);
             }
 
             steps++;
@@ -139,6 +142,7 @@ internal sealed class MainThreadWorkScheduler
                 lock (sync)
                 {
                     item.IsRunning = false;
+                    running.Remove(item);
                     if (!coalesced.TryGetValue((item.Owner, item.Key), out WorkItem? current)
                         || !ReferenceEquals(current, item))
                     {
@@ -161,6 +165,7 @@ internal sealed class MainThreadWorkScheduler
                 lock (sync)
                 {
                     item.IsRunning = false;
+                    running.Remove(item);
                     RemoveCurrent(item);
                     failed++;
                 }
@@ -219,12 +224,13 @@ internal sealed class MainThreadWorkScheduler
 
     private int CancelWhere(Func<WorkItem, bool> predicate, bool sceneOnly)
     {
-        WorkItem[] matches = queue.Where(predicate).ToArray();
+        WorkItem[] matches = queue.Concat(running).Where(predicate).Distinct().ToArray();
         foreach (WorkItem item in matches)
         {
             queue.Remove(item);
             coalesced.Remove((item.Owner, item.Key));
-            Dispose(item.Work);
+            if (!item.IsRunning)
+                Dispose(item.Work);
         }
         if (sceneOnly)
             sceneCancelled += matches.Length;
