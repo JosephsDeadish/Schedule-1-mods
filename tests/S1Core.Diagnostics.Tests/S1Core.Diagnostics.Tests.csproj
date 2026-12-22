@@ -1,0 +1,59 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../CompatibilityHelper/FrameStatistics.cs" Link="FrameStatistics.cs" />
+    <Compile Include="../../CompatibilityHelper/HarmonyPatchOwnerAttribution.cs" Link="HarmonyPatchOwnerAttribution.cs" />
+    <Compile Include="../../CompatibilityHelper/ProfilerScopeMatcher.cs" Link="ProfilerScopeMatcher.cs" />
+    <Compile Include="../../CompatibilityHelper/CooperativeWorkExecutor.cs" Link="CooperativeWorkExecutor.cs" />
+    <Compile Include="../../CompatibilityHelper/MainThreadWorkScheduler.cs" Link="MainThreadWorkScheduler.cs" />
+    <Compile Include="../../CompatibilityHelper/OnUpdateProfiler.cs" Link="OnUpdateProfiler.cs" />
+    <Compile Include="../../CompatibilityHelper/ManagedMemoryDiagnostics.cs" Link="ManagedMemoryDiagnostics.cs" />
+    <Compile Include="../../CompatibilityHelper/MainThreadStallWatchdog.cs" Link="MainThreadStallWatchdog.cs" />
+    <Compile Include="../../CompatibilityHelper/CompatibilityFrameworkInventory.cs" Link="CompatibilityFrameworkInventory.cs" />
+    <Compile Include="../../CompatibilityHelper/FrameRateCapController.cs" Link="FrameRateCapController.cs" />
+    <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerVirtualCursor.cs" Link="ControllerVirtualCursor.cs" />
+    <Compile Include="../../CompatibilityHelper/BackpackControllerPolicy.cs" Link="BackpackControllerPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerActionRuntime.cs" Link="ControllerActionRuntime.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerRadialMenu.cs" Link="ControllerRadialMenu.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerUiFocusManager.cs" Link="ControllerUiFocusManager.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerInputContextRouter.cs" Link="ControllerInputContextRouter.cs" />
+    <Compile Include="../../CompatibilityHelper/NativeInputRoutingPolicy.cs" Link="NativeInputRoutingPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/NestedScrollToSelection.cs" Link="NestedScrollToSelection.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerInputConflictPolicy.cs" Link="ControllerInputConflictPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/FirstPersonSelfImpactGuardMath.cs" Link="FirstPersonSelfImpactGuardMath.cs" />
+    <Compile Include="../../CompatibilityHelper/FirstPersonFacialRendererPolicy.cs" Link="FirstPersonFacialRendererPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/ChassisControllerHornPolicy.cs" Link="ChassisControllerHornPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/ChassisControllerHazardPolicy.cs" Link="ChassisControllerHazardPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/GamepadControlNamePolicy.cs" Link="GamepadControlNamePolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/SimpleCallControllerPolicy.cs" Link="SimpleCallControllerPolicy.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerInputPatternScanner.cs" Link="ControllerInputPatternScanner.cs" />
+    <Compile Include="../../CompatibilityHelper/ExpansionLandmarkMarkers.cs" Link="ExpansionLandmarkMarkers.cs" />
+    <Compile Include="../../CompatibilityHelper/InkubatorRotationMath.cs" Link="InkubatorRotationMath.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerScrollMath.cs" Link="ControllerScrollMath.cs" />
+    <Compile Include="../../CompatibilityHelper/FirstPersonCameraOffsetMath.cs" Link="FirstPersonCameraOffsetMath.cs" />
+    <Compile Include="../../CompatibilityHelper/FirstPersonRendererDiagnostics.cs" Link="FirstPersonRendererDiagnostics.cs" />
+    <Compile Include="../../CompatibilityHelper/LocalHeldItemVisibility.cs" Link="LocalHeldItemVisibility.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerPhoneScroller.cs" Link="ControllerPhoneScroller.cs" />
+    <Compile Include="../../CompatibilityHelper/PhoneHomeNavigation.cs" Link="PhoneHomeNavigation.cs" />
+    <Compile Include="../../CompatibilityHelper/PhoneUiOpenState.cs" Link="PhoneUiOpenState.cs" />
+    <Compile Include="../../CompatibilityHelper/OnFootBodyView.cs" Link="OnFootBodyView.cs" />
+    <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
+    <Compile Include="../../CompatibilityHelper/PatchSnapshotFormatting.cs" Link="PatchSnapshotFormatting.cs" />
+    <Compile Include="../../CompatibilityHelper/PreferenceMigration.cs" Link="PreferenceMigration.cs" />
+    <Compile Include="../../CompatibilityHelper/RecoveryModeGate.cs" Link="RecoveryModeGate.cs" />
+    <Compile Include="../../CompatibilityHelper/SettingsMenuIntegration.cs" Link="SettingsMenuIntegration.cs" />
+    <Compile Include="../../CompatibilityHelper/VehicleAwakeDiagnosticFormatting.cs" Link="VehicleAwakeDiagnosticFormatting.cs" />
+    <Compile Include="../../CompatibilityHelper/VehicleAwakeReferences.cs" Link="VehicleAwakeReferences.cs" />
+  </ItemGroup>
+
+</Project>

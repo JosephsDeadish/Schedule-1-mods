@@ -1,0 +1,52 @@
+[
+  {
+    "id": "HomeScreen.SetIsOpen",
+    "typeNames": ["Il2CppScheduleOne.UI.Phone.HomeScreen"],
+    "method": "SetIsOpen",
+    "returnType": "Void",
+    "parameterTypeNames": [["Boolean"]]
+  },
+  {
+    "id": "AppsCanvas.SetIsOpen",
+    "typeNames": ["Il2CppScheduleOne.UI.Phone.AppsCanvas"],
+    "method": "SetIsOpen",
+    "returnType": "Void",
+    "parameterTypeNames": [["Boolean"]]
+  },
+  {
+    "id": "HomeScreen.SetCanvasActive",
+    "typeNames": ["Il2CppScheduleOne.UI.Phone.HomeScreen", "ScheduleOne.UI.Phone.HomeScreen"],
+    "method": "SetCanvasActive",
+    "returnType": "Void",
+    "parameterTypeNames": [["Boolean"]]
+  },
+  {
+    "id": "UIContentPanel.Navigate",
+    "typeNames": ["Il2CppScheduleOne.UIContentPanel", "ScheduleOne.UIContentPanel"],
+    "method": "Navigate",
+    "returnType": "Boolean",
+    "parameterTypeNames": [["UnityEngine.Vector2"]],
+    "requiresVirtual": true
+  },
+  {
+    "id": "UISelectable.OnSelect",
+    "typeNames": ["Il2CppScheduleOne.UISelectable", "ScheduleOne.UISelectable"],
+    "method": "OnSelect",
+    "returnType": "Void",
+    "parameterTypeNames": [["UnityEngine.EventSystems.BaseEventData"]]
+  },
+  {
+    "id": "Player.SendImpact",
+    "typeNames": ["Il2CppScheduleOne.PlayerScripts.Player", "ScheduleOne.PlayerScripts.Player"],
+    "method": "SendImpact",
+    "returnType": "Void",
+    "parameterTypeNames": [["Il2CppScheduleOne.Combat.Impact", "ScheduleOne.Combat.Impact"]]
+  },
+  {
+    "id": "PlayerCamera.LateUpdate",
+    "typeNames": ["Il2CppScheduleOne.PlayerScripts.PlayerCamera", "ScheduleOne.PlayerScripts.PlayerCamera"],
+    "method": "LateUpdate",
+    "returnType": "Void",
+    "parameterTypeNames": []
+  }
+]
