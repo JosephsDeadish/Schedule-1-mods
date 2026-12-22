@@ -23,6 +23,10 @@ public sealed class ControllerActionRegistry
     private double elapsedSeconds;
 
     public static ControllerActionRegistry Shared { get; } = new();
+    public string? ActiveContext
+    {
+        get { lock (sync) return activeContext; }
+    }
 
     public IDisposable Register(
         string owner,
@@ -84,6 +88,16 @@ public sealed class ControllerActionRegistry
             foreach (Entry entry in entries.Values)
                 entry.ResetInputState();
             RefreshActiveEntries();
+        }
+    }
+
+    internal void ResetInputState()
+    {
+        lock (sync)
+        {
+            foreach (Entry entry in entries.Values)
+                entry.ResetInputState();
+            lastTickTimestamp = 0;
         }
     }
 

@@ -8,4 +8,5 @@ internal sealed class PhoneUiOpenState
 
     internal void SetHomeOpen(bool open) => HomeOpen = open;
     internal void SetAppsOpen(bool open) => AppsOpen = open;
+    internal void Reset() => HomeOpen = AppsOpen = false;
 }

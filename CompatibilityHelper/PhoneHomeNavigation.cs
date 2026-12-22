@@ -22,6 +22,9 @@ internal sealed class PhoneHomeNavigation
     private object? panel;
     private object? icons;
     private object? assignedScroll;
+    private object? rememberedSelection;
+    private float rememberedX;
+    private float rememberedY;
     private int[] navigationEdges = Array.Empty<int>();
 
     private readonly record struct NavigationNode(object Selectable, float X, float Y);
@@ -42,7 +45,10 @@ internal sealed class PhoneHomeNavigation
         if (!active)
         {
             if (Same(home, instance))
+            {
+                RememberSelection();
                 Clear();
+            }
             return;
         }
 
@@ -54,6 +60,36 @@ internal sealed class PhoneHomeNavigation
             throw new InvalidOperationException("HomeScreen.uiPanel is not the validated UIContentPanel type.");
         AttachScrollRect();
         RefreshGraphIfChanged();
+        int restoreIndex = FindNode(rememberedSelection);
+        if (restoreIndex < 0 && rememberedSelection != null && nodes.Count > 0)
+        {
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                float dx = nodes[i].X - rememberedX, dy = nodes[i].Y - rememberedY;
+                float distance = dx * dx + dy * dy;
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    restoreIndex = i;
+                }
+            }
+        }
+        if (restoreIndex >= 0)
+            SelectIndex(restoreIndex);
+        else if (Read(panel, "CurrentSelectedSelectable") == null && nodes.Count > 0)
+            SelectIndex(0);
+    }
+
+    private void RememberSelection()
+    {
+        object? selected = Read(panel, "CurrentSelectedSelectable");
+        int index = FindNode(selected);
+        if (index < 0)
+            return;
+        rememberedSelection = nodes[index].Selectable;
+        rememberedX = nodes[index].X;
+        rememberedY = nodes[index].Y;
     }
 
     internal void Clear()

@@ -74,6 +74,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
     private bool controllerPatternScanStarted;
+    private bool? lastControllerConnected;
 
     public override void OnInitializeMelon()
     {
@@ -276,6 +277,13 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
+            PhoneUiInputContext.SyncActionRegistryContext();
+            bool controllerConnected = ControllerCompatibility.IsControllerConnected;
+            if (lastControllerConnected != controllerConnected)
+            {
+                lastControllerConnected = controllerConnected;
+                ControllerActionRegistry.Shared.ResetInputState();
+            }
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             harmonyScan?.Tick();
             controllerPatternScan?.Tick();
@@ -555,6 +563,10 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        ControllerInputContextRouter.Shared.Reset();
+        PhoneUiInputContext.Reset();
+        ControllerActionRegistry.Shared.SetActiveContext(null);
+        ControllerActionRegistry.Shared.ResetInputState();
         OnFootBodyViewRuntime.SetGameplaySceneLoaded(
             string.Equals(sceneName, "Main", StringComparison.Ordinal));
         onFootBodyView?.Reset();

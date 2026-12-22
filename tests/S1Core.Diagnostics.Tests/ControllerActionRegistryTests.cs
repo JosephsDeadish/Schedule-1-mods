@@ -147,6 +147,25 @@ internal static class ControllerActionRegistryTests
         long steadyStateAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         Check(steadyStateAllocated == 0,
             $"Steady-state controller action dispatch must not allocate per frame (allocated {steadyStateAllocated} bytes).");
+
+        var reconnectRegistry = new ControllerActionRegistry();
+        bool reconnectPressed = false;
+        int reconnectCalls = 0;
+        using IDisposable reconnect = reconnectRegistry.Register("Reconnect", "Gameplay", "Jump",
+            () => reconnectPressed, () => reconnectCalls++);
+        reconnectRegistry.SetActiveContext("Gameplay");
+        reconnectRegistry.Tick(0.01f);
+        reconnectPressed = true;
+        reconnectRegistry.Tick(0.01f);
+        reconnectRegistry.ResetInputState();
+        reconnectRegistry.Tick(0.01f);
+        Check(reconnectCalls == 1,
+            "A held control after disconnect/reconnect must not synthesize a duplicate press.");
+        reconnectPressed = false;
+        reconnectRegistry.Tick(0.01f);
+        reconnectPressed = true;
+        reconnectRegistry.Tick(0.01f);
+        Check(reconnectCalls == 2, "A fresh press after reconnect should dispatch normally.");
         Console.WriteLine("Controller action registry checks passed.");
     }
 

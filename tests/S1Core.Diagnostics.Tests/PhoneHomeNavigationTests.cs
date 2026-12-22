@@ -40,6 +40,12 @@ internal static class PhoneHomeNavigationTests
         Move(0, -1, e, "Navigation must use the actual layout for an irregular second row.");
         Move(1, 0, f, "Navigation must reach the end of an incomplete row.");
         Move(1, 0, a, "An incomplete row must use deterministic fallback navigation instead of becoming a dead end.");
+        panel.CurrentSelectedSelectable = f.Selectable;
+        navigation.SetHome(home, false);
+        navigation.SetHome(home, true);
+        Check(ReferenceEquals(panel.CurrentSelectedSelectable, f.Selectable),
+            "Returning from an application must restore the previously selected home app.");
+        graphBuilds = navigation.GraphBuildCount;
 
         var added = icons.Add(23, -10);
         panel.CurrentSelectedSelectable = f.Selectable;
