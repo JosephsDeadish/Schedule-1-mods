@@ -173,6 +173,7 @@ internal static class ControllerActionRegistryTests
         using IDisposable menuAction = menuRegistry.Register("Menu fixture", "gameplay", "Toggle",
             static () => false, () => menuInvocations++, label: "Toggle light",
             category: "Building", glyph: "X", isAvailable: () => menuAvailable);
+        long menuVersion = menuRegistry.MenuVersion;
         ControllerMenuAction menuEntry = menuRegistry.GetMenuActions("gameplay").Single();
         Check(menuEntry.Label == "Toggle light" && menuEntry.Category == "Building"
             && menuEntry.Glyph == "X" && !menuEntry.IsAvailable,
@@ -181,9 +182,15 @@ internal static class ControllerActionRegistryTests
             "Unavailable menu actions must not execute.");
         menuAvailable = true;
         Check(menuRegistry.GetMenuActions("gameplay").Single().IsAvailable
+            && menuRegistry.MenuVersion == menuVersion
+            && menuRegistry.IsMenuActionAvailable("Menu fixture", "gameplay", "Toggle")
             && menuRegistry.TryInvoke("Menu fixture", "gameplay", "Toggle")
             && menuInvocations == 1,
-            "A newly available registered action must become executable through the menu API.");
+            "Availability changes must be visible without rebuilding the registered menu structure.");
+        using IDisposable addedAction = menuRegistry.Register("Menu fixture", "gameplay", "Added",
+            static () => false, static () => { }, label: "New action", category: "Building");
+        Check(menuRegistry.MenuVersion > menuVersion,
+            "Adding an action must invalidate cached radial menu structure.");
         Console.WriteLine("Controller action registry checks passed.");
     }
 

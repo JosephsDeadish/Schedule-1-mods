@@ -17,6 +17,7 @@ internal sealed class ControllerVirtualCursor
     private static readonly AssemblyAwareCache<Type> GuiType = new(() => FindType("UnityEngine.GUI"));
     private static readonly AssemblyAwareCache<Type> RectType = new(() => FindType("UnityEngine.Rect"));
     private static readonly AssemblyAwareCache<Type> ScreenType = new(() => FindType("UnityEngine.Screen"));
+    private static readonly Dictionary<(Type Type, string Name, BindingFlags Flags), PropertyInfo?> Properties = new();
     private readonly ControllerInputContextRouter contexts;
     private readonly Action<string> warningLogger;
     private object? gameObject;
@@ -29,6 +30,7 @@ internal sealed class ControllerVirtualCursor
     private bool active;
     private bool requested;
     private bool cancelWasPressed;
+    private bool activationStateKnown;
     private string? previousContext;
 
     internal ControllerVirtualCursor(Action<string> warningLogger, ControllerInputContextRouter? contexts = null)
@@ -48,13 +50,31 @@ internal sealed class ControllerVirtualCursor
             Deactivate();
             requested = false;
             previousContext = null;
+            cancelWasPressed = false;
+            return;
+        }
+
+        if (previousContext != context)
+        {
+            previousContext = context;
+            requested = true;
+            cancelWasPressed = false;
+        }
+
+        bool cancel = WasPressed("rightStickPress");
+        if (cancel && !cancelWasPressed)
+            requested = !requested;
+        cancelWasPressed = cancel;
+        if (!requested)
+        {
+            Deactivate();
             return;
         }
 
         try
         {
-            object? eventSystem = EventSystemType.Value?.GetProperty("current", Static)?.GetValue(null);
-            object? module = eventSystem?.GetType().GetProperty("currentInputModule", Instance)?.GetValue(eventSystem);
+            object? eventSystem = GetProperty(EventSystemType.Value, "current", Static)?.GetValue(null);
+            object? module = GetProperty(eventSystem?.GetType(), "currentInputModule", Instance)?.GetValue(eventSystem);
             if (module?.GetType().FullName != "UnityEngine.InputSystem.UI.InputSystemUIInputModule")
             {
                 Deactivate();
@@ -62,20 +82,6 @@ internal sealed class ControllerVirtualCursor
                 return;
             }
 
-            if (previousContext != context)
-            {
-                previousContext = context;
-                requested = true;
-            }
-            bool cancel = WasPressed("rightStickPress");
-            if (cancel && !cancelWasPressed)
-                requested = !requested;
-            cancelWasPressed = cancel;
-            if (!requested)
-            {
-                Deactivate();
-                return;
-            }
             if (virtualMouse == null)
                 Create(movementSpeed, deadzone);
             SetActive(true);
@@ -89,6 +95,7 @@ internal sealed class ControllerVirtualCursor
         {
             WarnOnce($"Controller virtual cursor disabled because the verified UI input module could not be initialized ({ex.GetType().Name}: {ex.Message}).");
             Deactivate();
+            requested = false;
         }
     }
 
@@ -99,7 +106,7 @@ internal sealed class ControllerVirtualCursor
         try
         {
             object? mouse = virtualMouseDevice.GetValue(virtualMouse);
-            object? positionControl = mouse?.GetType().GetProperty("position", Instance)?.GetValue(mouse);
+            object? positionControl = GetProperty(mouse?.GetType(), "position", Instance)?.GetValue(mouse);
             object? position = positionControl?.GetType().GetMethod("ReadValue", Type.EmptyTypes)?.Invoke(positionControl, null);
             if (position == null)
                 return;
@@ -135,6 +142,7 @@ internal sealed class ControllerVirtualCursor
         actions = Array.Empty<object>();
         cursorSpeed = virtualMouseDevice = null;
         active = false;
+        activationStateKnown = false;
         requested = false;
         previousContext = null;
     }
@@ -193,6 +201,7 @@ internal sealed class ControllerVirtualCursor
             actions = Array.Empty<object>();
             cursorSpeed = virtualMouseDevice = null;
             active = false;
+            activationStateKnown = false;
             throw;
         }
     }
@@ -237,7 +246,10 @@ internal sealed class ControllerVirtualCursor
 
     private void SetActive(bool active)
     {
+        if (gameObject == null || activationStateKnown && this.active == active)
+            return;
         this.active = active;
+        activationStateKnown = true;
         try { gameObject?.GetType().GetMethod("SetActive", Instance, null, new[] { typeof(bool) }, null)
                 ?.Invoke(gameObject, new object[] { active }); }
         catch { }
@@ -248,8 +260,8 @@ internal sealed class ControllerVirtualCursor
         try
         {
             object? gamepad = GamepadType.Value?.GetProperty("current", Static)?.GetValue(null);
-            object? control = gamepad?.GetType().GetProperty(name, Instance)?.GetValue(gamepad);
-            return control?.GetType().GetProperty("wasPressedThisFrame", Instance)?.GetValue(control) is true;
+            object? control = GetProperty(gamepad?.GetType(), name, Instance)?.GetValue(gamepad);
+            return GetProperty(control?.GetType(), "wasPressedThisFrame", Instance)?.GetValue(control) is true;
         }
         catch { return false; }
     }
@@ -259,7 +271,7 @@ internal sealed class ControllerVirtualCursor
         try
         {
             object? gamepad = GamepadType.Value?.GetProperty("current", Static)?.GetValue(null);
-            object? stick = gamepad?.GetType().GetProperty("rightStick", Instance)?.GetValue(gamepad);
+            object? stick = GetProperty(gamepad?.GetType(), "rightStick", Instance)?.GetValue(gamepad);
             object? vector = stick?.GetType().GetMethod("ReadValue", Type.EmptyTypes)?.Invoke(stick, null);
             if (vector == null)
                 return 0;
@@ -276,7 +288,17 @@ internal sealed class ControllerVirtualCursor
     private static float ScreenHeight()
     {
         Type? screen = ScreenType.Value;
-        return Convert.ToSingle(screen?.GetProperty("height", Static)?.GetValue(null) ?? 0f);
+        return Convert.ToSingle(GetProperty(screen, "height", Static)?.GetValue(null) ?? 0f);
+    }
+
+    private static PropertyInfo? GetProperty(Type? type, string name, BindingFlags flags)
+    {
+        if (type == null)
+            return null;
+        var key = (type, name, flags);
+        if (!Properties.TryGetValue(key, out PropertyInfo? property))
+            Properties[key] = property = type.GetProperty(name, flags);
+        return property;
     }
 
     private void WarnOnce(string message)

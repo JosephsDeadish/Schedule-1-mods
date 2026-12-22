@@ -25,6 +25,7 @@ internal sealed class ControllerRadialMenu
     private IDisposable? menuContext;
     private ControllerMenuAction[] actions = Array.Empty<ControllerMenuAction>();
     private string? actionContext;
+    private long actionVersion = -1;
     private string[] categories = Array.Empty<string>();
     private ControllerMenuAction[][] pages = Array.Empty<ControllerMenuAction[]>();
     private int page;
@@ -135,11 +136,12 @@ internal sealed class ControllerRadialMenu
                 float x = centerX + (float)Math.Cos(angle) * diameter - 92;
                 float y = centerY + (float)Math.Sin(angle) * diameter - 20;
                 ControllerMenuAction action = pageActions[i];
-                string text = $"{(action.IsAvailable ? action.Glyph : "×")} {action.Label}";
+                bool available = registry.IsMenuActionAvailable(action.Owner, action.Context, action.Action);
+                string text = $"{(available ? action.Glyph : "×")} {action.Label}";
                 if (i == selected)
                     text = "▶ " + text;
-                if (DrawButton(button, rectConstructor, x, y, 184, 40, text, enabledProperty, action.IsAvailable)
-                    && action.IsAvailable)
+                if (DrawButton(button, rectConstructor, x, y, 184, 40, text, enabledProperty, available)
+                    && available)
                 {
                     selected = i;
                     if (registry.TryInvoke(action.Owner, action.Context, action.Action))
@@ -170,6 +172,7 @@ internal sealed class ControllerRadialMenu
         menuContext?.Dispose();
         menuContext = null;
         actionContext = null;
+        actionVersion = -1;
         actions = Array.Empty<ControllerMenuAction>();
         categories = Array.Empty<string>();
         pages = Array.Empty<ControllerMenuAction[]>();
@@ -190,6 +193,9 @@ internal sealed class ControllerRadialMenu
     {
         if (actionContext == null)
             return;
+        long version = registry.MenuVersion;
+        if (version == actionVersion)
+            return;
         actions = registry.GetMenuActions(actionContext);
         var groups = actions.GroupBy(action => action.Category, StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
@@ -201,6 +207,7 @@ internal sealed class ControllerRadialMenu
         categories = groups.SelectMany(group => Enumerable.Range(0, (group.Length + 7) / 8)
                 .Select(index => group[0].Category))
             .ToArray();
+        actionVersion = version;
         if (pages.Length == 0)
         {
             page = selected = 0;

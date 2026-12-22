@@ -29,9 +29,15 @@ public sealed class ControllerActionRegistry
     private long contextGeneration;
     private Entry[] activeEntries = Array.Empty<Entry>();
     private long lastTickTimestamp;
+    private long menuVersion;
     private double elapsedSeconds;
 
     public static ControllerActionRegistry Shared { get; } = new();
+    internal long MenuVersion
+    {
+        get { lock (sync) return menuVersion; }
+    }
+
     public string? ActiveContext
     {
         get { lock (sync) return activeContext; }
@@ -76,7 +82,10 @@ public sealed class ControllerActionRegistry
         {
             added = entries.TryAdd(key, entry);
             if (added)
+            {
+                menuVersion++;
                 RefreshActiveEntries();
+            }
             else
                 duplicateLogger = warningLogger;
         }
@@ -176,6 +185,26 @@ public sealed class ControllerActionRegistry
             if (!entries.TryGetValue(new RegistrationKey(owner, context, action), out entry)
                 || entry.Faulted || entry.MenuLabel == null)
                 return false;
+        }
+
+        internal bool IsMenuActionAvailable(string owner, string context, string action)
+        {
+            Entry? entry;
+            lock (sync)
+            {
+                if (!entries.TryGetValue(new RegistrationKey(owner, context, action), out entry)
+                    || entry.Faulted || entry.MenuLabel == null)
+                    return false;
+            }
+
+            if (entry.IsAvailable == null)
+                return true;
+            try { return entry.IsAvailable(); }
+            catch (Exception ex)
+            {
+                Fault(entry, ex);
+                return false;
+            }
         }
 
         try
@@ -343,6 +372,7 @@ public sealed class ControllerActionRegistry
             if (entries.TryGetValue(entry.Key, out Entry? current) && ReferenceEquals(current, entry))
             {
                 entries.Remove(entry.Key);
+                menuVersion++;
                 RefreshActiveEntries();
             }
         }
