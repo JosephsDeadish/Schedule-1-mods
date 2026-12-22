@@ -39,11 +39,15 @@ below.
   only; it cannot establish that Harmony hooks install or execute in the game.
   The manifest also does not yet cover every reflection lookup in S1CORE or
   third-party mod adapter signature.
-- [ ] **Partially implemented:** opt-in callback timing reports and a
-  first-person renderer inventory are available in-game. A single structured
-  diagnostic export containing active UI, hit-query ownership, all failed
-  reflection targets, callback timings, stalls, and installed Harmony hooks
-  has not been implemented.
+- [x] **Opt-in runtime diagnostic export implemented:** the settings action
+  writes a bounded JSON file under `MelonLoader/UserData` with game product
+  and Unity versions, installed mod/assembly versions, installed Harmony
+  registrations, active phone/panel/input contexts, S1CORE controller action
+  registrations, renderer/camera inventory, callback timing reports, recent
+  bounded stall records, and managed GC/heap values. Renderer object names and
+  hierarchy paths are redacted; no absolute paths or preference values are
+  exported. Actual hit-candidate ownership and failed-reflection history are
+  not centrally captured and remain explicit limitations.
 - [ ] **Not implemented:** automatic version-gated validation of every
   production Harmony target against user-supplied metadata. The exporter
   provides metadata and structural validation for cloud review/tests; existing
@@ -197,10 +201,16 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
   `OnLateUpdate`, and `OnFixedUpdate`, then instruments those callbacks with
   reversible Harmony prefix/finalizer hooks. Reports identify mod name/version,
   assembly/type/method, calls per second, inclusive/exclusive total/average/max
-  elapsed time, and current-thread managed allocation totals/averages/maxima.
-  The collector is bounded to 256 callbacks and 64 nested callback frames;
+  elapsed time, and inclusive/exclusive current-thread managed allocation
+  totals/averages/maxima. The collector is bounded to 256 callback instances
+  and 64 nested callback frames;
   hooks are removed when profiling is disabled. Active callback identity is
-  reported to the independent stall watchdog for correlation.
+  reported to the independent stall watchdog for correlation. Shared base
+  overrides are attributed by the actual Melon instance.
+- [ ] **Runtime-unverified:** this profiler instruments loader lifecycle
+  callbacks, not arbitrary Harmony patch methods. Validate hook installation,
+  per-mod identity and profiler overhead in Schedule I before using timings as
+  optimization evidence.
 - [ ] **Not implemented:** timing of arbitrary Harmony patch callbacks,
   Unity/IL2CPP GC pause timing, synchronous asset loads, disk/save operations,
   NPC request-level duration, scene enumeration, camera/reflection workloads,

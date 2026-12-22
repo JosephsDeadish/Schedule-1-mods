@@ -72,6 +72,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private ControllerPhoneScroller? phoneScroller;
     private Action<string>? phoneNavigationLogger;
     private Action<string>? phoneInputContextLogger;
+    private Action<string>? modCallbackWarningLogger;
+    private Action<string>? modCallbackActivityReporter;
     private OnFootBodyViewController? onFootBodyView;
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
@@ -155,6 +157,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
             "Main-thread stall threshold (ms)", "Minimum delay without an S1CORE Update heartbeat before the watchdog records a stall.");
         runtimeInitialized = true;
+        modCallbackWarningLogger = message => LoggerInstance.Warning(message);
+        modCallbackActivityReporter = activity => mainThreadStallWatchdog?.SetActivity(activity);
         ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         phoneNavigationLogger = message => LoggerInstance.Warning(message);
@@ -290,8 +294,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             UpdateCore();
             modCallbackProfiler.Update(HarmonyInstance, profileModCallbacks.Value,
-                MelonBase.RegisteredMelons, message => LoggerInstance.Warning(message),
-                activity => mainThreadStallWatchdog?.SetActivity(activity));
+                MelonBase.RegisteredMelons, modCallbackWarningLogger!, modCallbackActivityReporter!);
             PhoneUiInputContext.SyncActionRegistryContext();
             bool controllerConnected = ControllerCompatibility.IsControllerConnected;
             if (lastControllerConnected != controllerConnected)
@@ -561,6 +564,9 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        modCallbackProfiler.Shutdown(HarmonyInstance,
+            modCallbackWarningLogger ?? (_ => { }),
+            modCallbackActivityReporter ?? (_ => { }));
         runtimeInitialized = false;
         ControllerUiFocusManager.Shared.Reset();
         harmonyScan?.Cancel();

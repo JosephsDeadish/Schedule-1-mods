@@ -16,7 +16,7 @@ internal sealed class ModCallbackProfiler
         typeof(ModCallbackProfiler).GetMethod(nameof(Prefix), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly MethodInfo FinalizerMethod =
         typeof(ModCallbackProfiler).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)!;
-    private static readonly Dictionary<MethodBase, int> CallbackIndices = new();
+    private static readonly Dictionary<MethodBase, Dictionary<MelonBase, int>> CallbackIndices = new();
     private static readonly List<CallbackStatistics> Statistics = new();
     private static readonly List<MethodBase> PatchedMethods = new();
     [ThreadStatic] private static CallbackFrame[]? callbackStack;
@@ -27,6 +27,13 @@ internal sealed class ModCallbackProfiler
     private bool limitWarningLogged;
 
     internal bool Enabled => enabled;
+
+    internal void Shutdown(HarmonyLib.Harmony harmony, Action<string> warningLogger, Action<string> activityReporter)
+    {
+        enabled = false;
+        Unpatch(harmony, warningLogger);
+        ResetActivity(activityReporter);
+    }
 
     internal void Update(
         HarmonyLib.Harmony harmony,
@@ -77,9 +84,9 @@ internal sealed class ModCallbackProfiler
                 MethodInfo? callback;
                 try { callback = melonType.GetMethod(callbackName, InstanceMethods, null, Type.EmptyTypes, null); }
                 catch { continue; }
-                if (!IsOverride(callback, typeof(MelonBase)) || callback!.DeclaringType != melonType)
+                if (!IsOverride(callback, typeof(MelonBase)))
                     continue;
-                RegisterAndPatch(harmony, melon, callback, warningLogger);
+                RegisterAndPatch(harmony, melon, callback!, warningLogger);
             }
         }
     }
@@ -112,11 +119,12 @@ internal sealed class ModCallbackProfiler
             long count = Interlocked.Read(ref entry.InvocationCount);
             long inclusive = Interlocked.Read(ref entry.TotalInclusiveTicks);
             long exclusive = Interlocked.Read(ref entry.TotalExclusiveTicks);
-            long allocated = Interlocked.Read(ref entry.TotalAllocatedBytes);
+            long inclusiveAllocated = Interlocked.Read(ref entry.TotalInclusiveAllocatedBytes);
+            long exclusiveAllocated = Interlocked.Read(ref entry.TotalExclusiveAllocatedBytes);
             double inclusiveMs = inclusive * 1000d / Stopwatch.Frequency;
             double exclusiveMs = exclusive * 1000d / Stopwatch.Frequency;
             double callsPerSecond = durationSeconds > 0 ? count / durationSeconds : 0;
-            lines.Add($"{entry.Label}: {count} calls ({callsPerSecond:F2}/s); inclusive total/avg/max {inclusiveMs:F2}/{AverageMs(inclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxInclusiveTicks)):F2} ms; exclusive total/avg/max {exclusiveMs:F2}/{AverageMs(exclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxExclusiveTicks)):F2} ms; managed allocation total/avg/max {allocated}/{Average(allocated, count):F1}/{Interlocked.Read(ref entry.MaxAllocatedBytes)} bytes.");
+            lines.Add($"{entry.Label}: {count} calls ({callsPerSecond:F2}/s); inclusive total/avg/max {inclusiveMs:F2}/{AverageMs(inclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxInclusiveTicks)):F2} ms; exclusive total/avg/max {exclusiveMs:F2}/{AverageMs(exclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxExclusiveTicks)):F2} ms; managed allocations inclusive total/avg/max {inclusiveAllocated}/{Average(inclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxInclusiveAllocatedBytes)} bytes; exclusive total/avg/max {exclusiveAllocated}/{Average(exclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxExclusiveAllocatedBytes)} bytes.");
         }
         return lines.ToArray();
     }
@@ -139,7 +147,8 @@ internal sealed class ModCallbackProfiler
     {
         lock (CallbackIndices)
         {
-            if (CallbackIndices.ContainsKey(callback))
+            if (CallbackIndices.TryGetValue(callback, out Dictionary<MelonBase, int>? instances)
+                && instances.ContainsKey(melon))
                 return;
             if (Statistics.Count >= MaximumCallbacks)
             {
@@ -168,29 +177,38 @@ internal sealed class ModCallbackProfiler
             var entry = new CallbackStatistics(label);
             int index = Statistics.Count;
             Statistics.Add(entry);
-            CallbackIndices.Add(callback, index);
+            if (instances == null)
+                CallbackIndices.Add(callback, instances = new Dictionary<MelonBase, int>());
+            instances.Add(melon, index);
             try
             {
-                harmony.Patch(callback,
-                    prefix: new HarmonyMethod(PrefixMethod),
-                    finalizer: new HarmonyMethod(FinalizerMethod));
-                PatchedMethods.Add(callback);
+                if (!PatchedMethods.Contains(callback))
+                {
+                    harmony.Patch(callback,
+                        prefix: new HarmonyMethod(PrefixMethod),
+                        finalizer: new HarmonyMethod(FinalizerMethod));
+                    PatchedMethods.Add(callback);
+                }
             }
             catch (Exception ex)
             {
-                CallbackIndices.Remove(callback);
+                instances.Remove(melon);
+                if (instances.Count == 0)
+                    CallbackIndices.Remove(callback);
                 Statistics.RemoveAt(Statistics.Count - 1);
                 warningLogger($"Callback profiler could not instrument {label} ({ex.GetType().Name}); the callback remains unchanged.");
             }
         }
     }
 
-    private static void Prefix(MethodBase __originalMethod, out CallbackInvocation __state)
+    private static void Prefix(object __instance, MethodBase __originalMethod, out CallbackInvocation __state)
     {
         __state = default;
         try
         {
-            if (!CallbackIndices.TryGetValue(__originalMethod, out int index))
+            if (__instance is not MelonBase melon
+                || !CallbackIndices.TryGetValue(__originalMethod, out Dictionary<MelonBase, int>? instances)
+                || !instances.TryGetValue(melon, out int index))
                 return;
 
             CallbackFrame[] stack = callbackStack ?? (callbackStack = new CallbackFrame[MaximumNesting]);
@@ -230,10 +248,16 @@ internal sealed class ModCallbackProfiler
                 return __exception;
 
             long exclusiveTicks = Math.Max(0, elapsedTicks - stack[__state.Depth].ChildTicks);
-            Record(Statistics[__state.StatisticsIndex], elapsedTicks, exclusiveTicks, allocatedBytes);
+            long exclusiveAllocatedBytes = Math.Max(0,
+                allocatedBytes - stack[__state.Depth].ChildAllocatedBytes);
+            Record(Statistics[__state.StatisticsIndex], elapsedTicks, exclusiveTicks,
+                allocatedBytes, exclusiveAllocatedBytes);
             callbackDepth = __state.Depth;
             if (__state.Depth > 0)
+            {
                 stack[__state.Depth - 1].ChildTicks += elapsedTicks;
+                stack[__state.Depth - 1].ChildAllocatedBytes += allocatedBytes;
+            }
             var profiler = Volatile.Read(ref activeProfiler);
             if (profiler != null)
                 profiler.ReportActivity(__state.Depth > 0
@@ -252,15 +276,22 @@ internal sealed class ModCallbackProfiler
         catch { }
     }
 
-    private static void Record(CallbackStatistics entry, long inclusive, long exclusive, long allocated)
+    private static void Record(
+        CallbackStatistics entry,
+        long inclusive,
+        long exclusive,
+        long inclusiveAllocated,
+        long exclusiveAllocated)
     {
         Interlocked.Increment(ref entry.InvocationCount);
         Interlocked.Add(ref entry.TotalInclusiveTicks, inclusive);
         Interlocked.Add(ref entry.TotalExclusiveTicks, exclusive);
-        Interlocked.Add(ref entry.TotalAllocatedBytes, allocated);
+        Interlocked.Add(ref entry.TotalInclusiveAllocatedBytes, inclusiveAllocated);
+        Interlocked.Add(ref entry.TotalExclusiveAllocatedBytes, exclusiveAllocated);
         UpdateMaximum(ref entry.MaxInclusiveTicks, inclusive);
         UpdateMaximum(ref entry.MaxExclusiveTicks, exclusive);
-        UpdateMaximum(ref entry.MaxAllocatedBytes, allocated);
+        UpdateMaximum(ref entry.MaxInclusiveAllocatedBytes, inclusiveAllocated);
+        UpdateMaximum(ref entry.MaxExclusiveAllocatedBytes, exclusiveAllocated);
     }
 
     private static void UpdateMaximum(ref long target, long value)
@@ -285,8 +316,7 @@ internal sealed class ModCallbackProfiler
             }
         }
         PatchedMethods.Clear();
-        lock (CallbackIndices)
-            CallbackIndices.Clear();
+        CallbackIndices.Clear();
         lock (Statistics)
             Statistics.Clear();
         limitWarningLogged = false;
@@ -317,8 +347,10 @@ internal sealed class ModCallbackProfiler
         internal long TotalExclusiveTicks;
         internal long MaxInclusiveTicks;
         internal long MaxExclusiveTicks;
-        internal long TotalAllocatedBytes;
-        internal long MaxAllocatedBytes;
+        internal long TotalInclusiveAllocatedBytes;
+        internal long TotalExclusiveAllocatedBytes;
+        internal long MaxInclusiveAllocatedBytes;
+        internal long MaxExclusiveAllocatedBytes;
     }
 
     private struct CallbackFrame
@@ -329,11 +361,13 @@ internal sealed class ModCallbackProfiler
             StartedAt = startedAt;
             AllocatedAtStart = allocatedAtStart;
             ChildTicks = 0;
+            ChildAllocatedBytes = 0;
         }
         internal int StatisticsIndex;
         internal long StartedAt;
         internal long AllocatedAtStart;
         internal long ChildTicks;
+        internal long ChildAllocatedBytes;
     }
 
     private readonly struct CallbackInvocation

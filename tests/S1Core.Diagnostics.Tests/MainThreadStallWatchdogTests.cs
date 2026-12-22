@@ -30,6 +30,8 @@ internal static class MainThreadStallWatchdogTests
 
         Check(watchdog.TryReadNextRecord(out MainThreadStallRecord stall),
             "A completed stall must be queued for safe main-thread reporting.");
+        Check(watchdog.SnapshotRecords().Length == 1,
+            "The bounded diagnostic snapshot must retain a stall after the log reader consumes it.");
         Check(stall.StartedAtTicks == 0 && stall.RecoveredAtTicks == 3100
             && stall.DurationTicks == 3100
             && stall.ThresholdsReached == (MainThreadStallThresholds.Ms50
@@ -55,6 +57,11 @@ internal static class MainThreadStallWatchdogTests
         watchdog.Pulse();
         Check(watchdog.TryReadNextRecord(out stall) && stall.StartedAtTicks == 3199,
             "The bounded ring must retain the newest records when older entries are overwritten.");
+        MainThreadStallRecord[] diagnosticSnapshot = watchdog.SnapshotRecords();
+        Check(diagnosticSnapshot.Length == 2
+            && diagnosticSnapshot[0].RecoveredAtTicks <= diagnosticSnapshot[1].RecoveredAtTicks
+            && diagnosticSnapshot[1].RecoveredAtTicks == 3299,
+            "The diagnostic snapshot must retain the latest bounded records in chronological order.");
         Check(watchdog.DroppedRecords == 1,
             "The fixed-capacity ring must count records overwritten before reporting.");
 
