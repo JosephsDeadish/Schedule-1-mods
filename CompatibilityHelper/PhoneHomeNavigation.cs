@@ -9,7 +9,7 @@ internal sealed class PhoneHomeNavigation
     private readonly Type buttonType;
     private readonly Type scrollRectType;
     private readonly Dictionary<(Type, string), MemberInfo?> members = new();
-    private readonly Dictionary<(Type, Type), MethodInfo?> components = new();
+    private readonly Dictionary<(Type, Type), (MethodInfo? Method, object[]? Arguments)> components = new();
     private readonly Dictionary<Type, MethodInfo?> children = new();
     private readonly Dictionary<Type, MethodInfo?> interactable = new();
     private readonly Dictionary<Type, (MethodInfo? Add, MethodInfo? Select)> panelMethods = new();
@@ -193,14 +193,20 @@ internal sealed class PhoneHomeNavigation
         if (target == null)
             return null;
         var key = (target.GetType(), component);
-        if (!components.TryGetValue(key, out MethodInfo? method))
+        if (!components.TryGetValue(key, out var accessor))
         {
-            MethodInfo? generic = key.Item1.GetMethods(Members).FirstOrDefault(m =>
-                m.Name == "GetComponent" && m.IsGenericMethodDefinition
-                && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 0);
-            components[key] = method = generic?.MakeGenericMethod(component);
+            MethodInfo? method = key.Item1.GetMethod("GetComponent", Members, null, new[] { typeof(Type) }, null);
+            object[]? arguments = method == null ? null : new object[] { component };
+            if (method == null)
+            {
+                MethodInfo? generic = key.Item1.GetMethods(Members).FirstOrDefault(m =>
+                    m.Name == "GetComponent" && m.IsGenericMethodDefinition
+                    && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 0);
+                method = generic?.MakeGenericMethod(component);
+            }
+            components[key] = accessor = (method, arguments);
         }
-        return method?.Invoke(target, null);
+        return accessor.Method?.Invoke(target, accessor.Arguments);
     }
 
     private object? Read(object? target, string name)

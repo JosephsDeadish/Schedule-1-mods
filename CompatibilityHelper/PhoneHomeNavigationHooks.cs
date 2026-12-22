@@ -18,13 +18,20 @@ internal static class PhoneHomeNavigationHooks
     private static bool failed;
     private static bool enabled;
     private static Action<string>? logger;
+    private static object? activeHome;
 
     internal static void Update(HarmonyLib.Harmony harmony, bool isEnabled, Action<string> warningLogger)
     {
+        bool wasEnabled = enabled;
         if (enabled && !isEnabled)
             navigation?.Clear();
         enabled = isEnabled;
         logger = warningLogger;
+        if (!wasEnabled && enabled && installed && navigation != null && activeHome != null)
+        {
+            try { navigation.SetHome(activeHome, true); }
+            catch (Exception ex) { Disable(ex); }
+        }
         if (!enabled || installed || failed)
             return;
         Type? home = HomeType.Value, panel = PanelType.Value, selectable = SelectableType.Value,
@@ -57,6 +64,10 @@ internal static class PhoneHomeNavigationHooks
 
     private static void HomeActivePostfix(object __instance, bool __0)
     {
+        if (__0)
+            activeHome = __instance;
+        else if (activeHome?.Equals(__instance) == true)
+            activeHome = null;
         if (!enabled || navigation == null)
             return;
         try { navigation.SetHome(__instance, __0); }

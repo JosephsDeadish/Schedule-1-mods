@@ -1,4 +1,5 @@
 using CompatibilityHelper;
+using System.Reflection;
 
 internal static class PhoneHomeNavigationTests
 {
@@ -16,6 +17,12 @@ internal static class PhoneHomeNavigationTests
         var home = new Home { uiPanel = panel, appIconContainer = icons };
         var navigation = new PhoneHomeNavigation(typeof(Selectable), typeof(Button), typeof(ScrollRect));
         navigation.SetHome(home, true);
+        Check(a.TypedCalls > 0 && a.GenericCalls == 0,
+            "Icon discovery must prefer the non-generic GetComponent(Type) overload when present.");
+        var genericOnly = new GenericOnly();
+        var component = typeof(PhoneHomeNavigation).GetMethod("Component", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Check(ReferenceEquals(component.Invoke(navigation, new object[] { genericOnly, typeof(Selectable) }), genericOnly.Value),
+            "Icon discovery must also support generic-only component accessors.");
         Check(ReferenceEquals(panel.scrollRect, icons.scroll),
             "The native panel must use its enclosing scroll rect for scroll-to-selection.");
         Check(panel.Adds == 5 && disabled.Selectable.ParentPanel == null,
@@ -100,10 +107,26 @@ internal static class PhoneHomeNavigationTests
         public readonly Selectable Selectable = new();
         public readonly Button Button = new();
         public readonly GameObject gameObject = new();
+        public int TypedCalls;
+        public int GenericCalls;
         public Point localPosition { get; }
         public Icon(float x, float y) => localPosition = new Point(x, y);
+        public object? GetComponent(Type type)
+        {
+            TypedCalls++;
+            return type == typeof(Selectable) ? Selectable : type == typeof(Button) ? Button : null;
+        }
         public T? GetComponent<T>() where T : class
-            => typeof(T) == typeof(Selectable) ? Selectable as T : Button as T;
+        {
+            GenericCalls++;
+            return typeof(T) == typeof(Selectable) ? Selectable as T : Button as T;
+        }
+    }
+
+    private sealed class GenericOnly
+    {
+        public readonly Selectable Value = new();
+        public T? GetComponent<T>() where T : class => Value as T;
     }
 
     private sealed class GameObject { public bool activeInHierarchy = true; }

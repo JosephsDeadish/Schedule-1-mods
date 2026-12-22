@@ -47,10 +47,16 @@ production project.
   `HomeScreen.SetCanvasActive`, assigns the home icon `ScrollRect` to the
   game's `UIPanel.scrollRect` when vacant, and makes Sideload icon outlines
   maskable. Its `HomeScreenPatch` supports late app registration/removal.
-- [ ] **Not implemented by S1CORE:** general app-to-app focus graph generation,
-  layout-position navigation, or focus restoration when an application closes.
-  Avoid replacing native `UIPanel`/EventSystem navigation without a reproducible
-  game case; Sideload already uses the native panel's scroll-to-selection path.
+- [x] **Experimental, opt-in:** a home-screen `UIContentPanel.Navigate` hook
+  uses current icon positions, registers eligible unowned `UISelectable`
+  components, and requests native scroll-to-selection. It checks for newly
+  added or removed icons on navigation and leaves other panels to the game.
+  The directional cone is conservative and may not connect highly irregular
+  layouts. Enable **Phone home navigation repair (experimental)** and reopen
+  the phone.
+- [ ] **Not implemented by S1CORE:** general app-page or modal focus,
+  guaranteed reachability of all irregular layouts, and explicit restoration
+  of the previous home selection. Native home selection behavior is retained.
 - [ ] **Runtime-unverified:** reaching every vanilla/modded app, dynamically
   registered apps, irregular grids, offscreen selection, focus return, and
   absence of competing native input.
