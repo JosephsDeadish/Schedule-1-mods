@@ -1,4 +1,7 @@
 using MelonLoader;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Runtime.CompilerServices;
 
 [assembly: MelonInfo(typeof(CompatibilityHelper.CompatibilityHelperMod), "S1CORE", "0.2.0", "Schedule-1-mods")]
@@ -9,6 +12,9 @@ namespace CompatibilityHelper;
 
 public sealed class CompatibilityHelperMod : MelonMod
 {
+    private static readonly Regex PrivateRendererNames = new(
+        @"(?i)(path|object|camera|objects)=([^;]*)(;|$)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private const string ModName = "S1CORE";
     private const string PreferenceCategoryName = "S1CORE";
     private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
@@ -17,6 +23,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<bool> profileOnUpdate = null!;
+    private MelonPreferences_Entry<bool> profileModCallbacks = null!;
     private MelonPreferences_Entry<bool> monitorManagedMemory = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
@@ -55,6 +62,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private Func<float>? getFrameTime;
     private readonly FrameStatistics frameStatistics = new();
     private readonly OnUpdateProfiler onUpdateProfiler = new();
+    private readonly ModCallbackProfiler modCallbackProfiler = new();
     private readonly ManagedMemoryDiagnostics managedMemoryDiagnostics = new();
     private int[] collectionBaseline = new int[3];
     private bool wasMonitoring;
@@ -98,6 +106,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
         profileOnUpdate = CreatePreference(preferences, legacyPreferences, "ProfileOnUpdate", false,
             "Profile S1CORE OnUpdate", "Measure elapsed time spent in S1CORE's own OnUpdate.");
+        profileModCallbacks = CreatePreference(preferences, legacyPreferences, "ProfileModCallbacks", false,
+            "Profile mod callbacks (experimental)", "Opt-in timing of direct MelonLoader OnUpdate, OnLateUpdate, and OnFixedUpdate overrides. Reports include inclusive/exclusive time and current-thread managed allocations.");
         monitorManagedMemory = CreatePreference(preferences, legacyPreferences, "MonitorManagedMemory", false,
             "Monitor managed .NET memory", "Capture .NET GC and process memory at enable and performance reports; excludes Unity IL2CPP GC.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
@@ -231,6 +241,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
         SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         SettingsMenuIntegration.Toggle(ModName, "Profile S1CORE OnUpdate", profileOnUpdate);
+        SettingsMenuIntegration.Toggle(ModName, "Profile mod callbacks (experimental)", profileModCallbacks);
         SettingsMenuIntegration.Toggle(ModName, "Monitor managed .NET memory", monitorManagedMemory);
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
@@ -250,6 +261,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Detect main-thread stalls", detectMainThreadStalls);
         SettingsMenuIntegration.Slider(ModName, "Main-thread stall threshold (ms)", mainThreadStallThresholdMs, 250, 5000);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
+        SettingsMenuIntegration.Button(ModName, "Export runtime diagnostics", "Export", ExportRuntimeDiagnostics);
         SettingsMenuIntegration.Button(ModName, "Log loaded mods and plugins", "Report", LogLoadedMelons);
         SettingsMenuIntegration.Button(ModName, "Log compatibility frameworks", "Report", LogCompatibilityFrameworks);
         SettingsMenuIntegration.Button(ModName, "Log controller input patterns", "Report", LogControllerInputPatterns);
@@ -277,6 +289,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
+            modCallbackProfiler.Update(HarmonyInstance, profileModCallbacks.Value,
+                MelonBase.RegisteredMelons, message => LoggerInstance.Warning(message),
+                activity => mainThreadStallWatchdog?.SetActivity(activity));
             PhoneUiInputContext.SyncActionRegistryContext();
             bool controllerConnected = ControllerCompatibility.IsControllerConnected;
             if (lastControllerConnected != controllerConnected)
@@ -889,6 +904,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogPerformanceSummary()
     {
         LogOnUpdateSummary();
+        if (profileModCallbacks.Value)
+            modCallbackProfiler.LogReport(message => LoggerInstance.Msg(message));
         string? memoryReport = managedMemoryDiagnostics.Report(monitorManagedMemory.Value);
         if (memoryReport != null)
             LoggerInstance.Msg(memoryReport);
@@ -917,6 +934,185 @@ public sealed class CompatibilityHelperMod : MelonMod
         LoggerInstance.Msg("Hitch measurements are frame intervals observed by Unity Update; a freeze is recorded only after the main thread resumes. They do not identify the cause or provide a live watchdog.");
         LoggerInstance.Msg($".NET GC collections during monitoring: gen0 {GC.CollectionCount(0) - collectionBaseline[0]}, gen1 {GC.CollectionCount(1) - collectionBaseline[1]}, gen2 {GC.CollectionCount(2) - collectionBaseline[2]}; .NET managed heap estimate: {GC.GetTotalMemory(false) / (1024d * 1024d):F1} MiB. These are process-wide, not per-mod or pause timings, and do not measure Unity IL2CPP GC.");
         ResetPerformanceSummary();
+    }
+
+    private void ExportRuntimeDiagnostics()
+    {
+        try
+        {
+            var rendererLines = new List<string>(64);
+            try { FirstPersonRendererDiagnostics.Report(rendererLines.Add); }
+            catch (Exception ex) { rendererLines.Add($"Renderer inventory unavailable ({ex.GetType().Name})."); }
+            string[] sanitizedRendererLines = rendererLines
+                .Take(512)
+                .Select(line => PrivateRendererNames.Replace(line, "$1=[redacted]$3"))
+                .ToArray();
+
+            var mods = MelonBase.RegisteredMelons
+                .Take(256)
+                .Select(melon =>
+                {
+                    try
+                    {
+                        AssemblyName assembly = melon.MelonAssembly?.Assembly.GetName()
+                            ?? melon.GetType().Assembly.GetName();
+                        return new
+                        {
+                            name = melon.Info?.Name ?? melon.MelonTypeName,
+                            version = melon.Info?.Version.ToString() ?? "(unavailable)",
+                            kind = melon.MelonTypeName,
+                            assembly = assembly.Name,
+                            assemblyVersion = assembly.Version?.ToString()
+                        };
+                    }
+                    catch
+                    {
+                        return new
+                        {
+                            name = "(metadata unavailable)",
+                            version = "(unavailable)",
+                            kind = "(unavailable)",
+                            assembly = (string?)null,
+                            assemblyVersion = (string?)null
+                        };
+                    }
+                })
+                .ToArray();
+
+            MainThreadStallRecord[] stalls = mainThreadStallWatchdog?.SnapshotRecords()
+                ?? Array.Empty<MainThreadStallRecord>();
+            string[] callbackTimings = profileModCallbacks.Value
+                ? modCallbackProfiler.GetReportLines(50)
+                : new[] { "Callback profiling is disabled; no callback samples are collected." };
+            var document = new
+            {
+                schemaVersion = 1,
+                capturedUtc = DateTime.UtcNow,
+                runtime = new
+                {
+                    productVersion = ReadUnityApplicationProperty("version"),
+                    unityEngineVersion = ReadUnityApplicationProperty("unityVersion"),
+                    melonLoaderVersion = typeof(MelonBase).Assembly.GetName().Version?.ToString()
+                },
+                installedMods = mods,
+                uiAndInput = new
+                {
+                    phoneOpen = PhoneUiInputContext.IsPhoneOpen,
+                    nativeScreenActive = NativeUiFocusHooks.HasActiveScreen,
+                    activePanelFocus = NativeUiFocusHooks.GetFocusSnapshot(),
+                    activeInputContext = ControllerInputContextRouter.Shared.ActiveContext,
+                    controllerActions = ControllerActionRegistry.Shared.GetDiagnosticSnapshot()
+                },
+                harmony = CaptureHarmonyDiagnosticInventory(),
+                firstPerson = new
+                {
+                    rendererInventory = sanitizedRendererLines,
+                    selfImpactGuardInstalled = FirstPersonSelfImpactGuard.IsInstalled,
+                    selfImpactGuardEnabled = FirstPersonSelfImpactGuard.IsEnabled,
+                    hitCandidateOwnership = "Not captured: no verified runtime melee/projectile candidate ownership hook is installed."
+                },
+                performance = new
+                {
+                    modCallbackProfilingEnabled = profileModCallbacks.Value,
+                    callbackTimings,
+                    recentStalls = stalls.Select(stall => new
+                    {
+                        durationMs = MainThreadStallWatchdog.DurationMilliseconds(
+                            stall, System.Diagnostics.Stopwatch.Frequency),
+                        stall.ThresholdsReached,
+                        stall.LastKnownActivity,
+                        managedGc = MainThreadStallWatchdog.FormatGcContext(stall)
+                    }),
+                    managedGcCollections = new[]
+                    {
+                        GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)
+                    },
+                    managedHeapBytes = GC.GetTotalMemory(false),
+                    unsupportedOperationTimings = new[]
+                    {
+                        "Unity/IL2CPP GC pause duration",
+                        "Synchronous asset loads",
+                        "Save and disk operations",
+                        "NPC pathfinding request duration",
+                        "Scene enumeration",
+                        "Camera and reflection workload"
+                    }
+                }
+            };
+
+            string directory = Path.Combine(AppContext.BaseDirectory, "MelonLoader", "UserData");
+            Directory.CreateDirectory(directory);
+            string filename = $"S1CORE-diagnostics-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json";
+            File.WriteAllText(Path.Combine(directory, filename),
+                JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }));
+            LoggerInstance.Msg($"Runtime diagnostics exported to MelonLoader/UserData/{filename}. Renderer names and hierarchy paths were redacted; mod/version, API, and runtime measurements are included.");
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"Runtime diagnostic export failed ({ex.GetType().Name}); no diagnostic file was written.");
+        }
+    }
+
+    private static string? ReadUnityApplicationProperty(string propertyName)
+    {
+        try
+        {
+            Type? application = Type.GetType(
+                "UnityEngine.Application, UnityEngine.CoreModule", throwOnError: false);
+            return application?.GetProperty(propertyName)?.GetValue(null)?.ToString();
+        }
+        catch { return null; }
+    }
+
+    private static object CaptureHarmonyDiagnosticInventory()
+    {
+        const int maximumRegistrations = 1000;
+        var registrations = new List<object>(128);
+        int targets = 0;
+        int errors = 0;
+        int registrationCount = 0;
+        bool truncated = false;
+        try
+        {
+            foreach (System.Reflection.MethodBase target in HarmonyLib.Harmony.GetAllPatchedMethods())
+            {
+                targets++;
+                HarmonyLib.Patches? patches;
+                try { patches = HarmonyLib.Harmony.GetPatchInfo(target); }
+                catch { errors++; continue; }
+                if (patches == null)
+                    continue;
+
+                foreach ((string category, IEnumerable<HarmonyLib.Patch> entries) in PatchCategories(patches, true))
+                {
+                    foreach (HarmonyLib.Patch patch in entries)
+                    {
+                        registrationCount++;
+                        if (registrations.Count >= maximumRegistrations)
+                        {
+                            truncated = true;
+                            continue;
+                        }
+                        System.Reflection.MethodInfo method = patch.PatchMethod;
+                        AssemblyName? patchAssembly = method.DeclaringType?.Assembly.GetName();
+                        registrations.Add(new
+                        {
+                            targetAssembly = target.DeclaringType?.Assembly.GetName().Name,
+                            targetType = target.DeclaringType?.FullName,
+                            targetMethod = target.ToString(),
+                            category,
+                            harmonyOwner = patch.owner,
+                            patchAssembly = patchAssembly?.Name,
+                            patchAssemblyVersion = patchAssembly?.Version?.ToString(),
+                            patchType = method.DeclaringType?.FullName,
+                            patchMethod = method.Name
+                        });
+                    }
+                }
+            }
+        }
+        catch { errors++; }
+        return new { targetCount = targets, registrationCount, errors, truncated, registrations };
     }
 
     private void LogOnUpdateSummary()

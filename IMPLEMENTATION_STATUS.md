@@ -39,10 +39,11 @@ below.
   only; it cannot establish that Harmony hooks install or execute in the game.
   The manifest also does not yet cover every reflection lookup in S1CORE or
   third-party mod adapter signature.
-- [ ] **Not implemented:** opt-in in-game targeted diagnostic export of active
-  UI hierarchy/focus, equipment/collider ownership, runtime hit queries,
-  per-mod callback timings and stalls. Static metadata reports do not replace
-  runtime behavior diagnostics.
+- [ ] **Partially implemented:** opt-in callback timing reports and a
+  first-person renderer inventory are available in-game. A single structured
+  diagnostic export containing active UI, hit-query ownership, all failed
+  reflection targets, callback timings, stalls, and installed Harmony hooks
+  has not been implemented.
 - [ ] **Not implemented:** automatic version-gated validation of every
   production Harmony target against user-supplied metadata. The exporter
   provides metadata and structural validation for cloud review/tests; existing
@@ -51,18 +52,18 @@ below.
 Exporter run and validation instructions are in `README.md` under
 **Static game and mod API metadata export**.
 
-Production build command, using an installed MelonLoader:
+Reproducible cloud/CI build command (downloads MelonLoader 0.7.3, verifies its
+pinned SHA-256, and passes the correct `MelonLoaderDir`):
+
+```sh
+./eng/build-s1core.sh
+```
+
+Alternatively, build against an existing installation:
 
 ```sh
 dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
   -p:GameDir="/path/to/Schedule I"
-```
-
-Or, if the loader is stored separately:
-
-```sh
-dotnet build CompatibilityHelper/CompatibilityHelper.csproj -c Release \
-  -p:MelonLoaderDir="/path/to/MelonLoader"
 ```
 
 The referenced directory must contain `net6/MelonLoader.dll` and
@@ -191,9 +192,20 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
 - [x] **Implemented diagnostic only:** independent managed-thread heartbeat
   watchdog, stall thresholds, last-known S1CORE activity labels, and process-wide
   .NET GC count correlation.
-- [ ] **Not implemented:** confirmed per-mod callback inclusive/exclusive
-  attribution, Unity/IL2CPP GC pause timing, asset/disk/NPC/physics/render
-  attribution, or a root cause for recurring 1–3 second stalls.
+- [x] **Implemented, opt-in and runtime-unverified:** an OnUpdate-managed
+  profiler discovers direct overrides of MelonLoader 0.7.3 `OnUpdate`,
+  `OnLateUpdate`, and `OnFixedUpdate`, then instruments those callbacks with
+  reversible Harmony prefix/finalizer hooks. Reports identify mod name/version,
+  assembly/type/method, calls per second, inclusive/exclusive total/average/max
+  elapsed time, and current-thread managed allocation totals/averages/maxima.
+  The collector is bounded to 256 callbacks and 64 nested callback frames;
+  hooks are removed when profiling is disabled. Active callback identity is
+  reported to the independent stall watchdog for correlation.
+- [ ] **Not implemented:** timing of arbitrary Harmony patch callbacks,
+  Unity/IL2CPP GC pause timing, synchronous asset loads, disk/save operations,
+  NPC request-level duration, scene enumeration, camera/reflection workloads,
+  or a root cause for recurring 1–3 second stalls. No gameplay operation is
+  throttled based on static signatures.
 - [ ] **No verified optimization or measured improvement:** no benchmark
   comparison of frame-time percentiles, longest stall, allocations, or
   >100/500/1000 ms frame counts has been captured.
@@ -231,11 +243,13 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
 
 ## Verification snapshot
 
-- [ ] **Latest native UI/input integration build unavailable in this
-  workspace:** the production project requires the MelonLoader 0.7.3
-  `net6/MelonLoader.dll` and `net6/0Harmony.dll` references, which are not
-  present here. The production build failed at the project's reference
-  prerequisite; no DLL is claimed for these latest changes.
+- [x] **Production build:** `./eng/build-s1core.sh` downloaded the official
+  MelonLoader 0.7.3 archive, verified its SHA-256, and built
+  `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll` with 0 warnings and 0
+  errors.
+- [ ] **GitHub artifact pending:** the updated workflow publishes the DLL as
+  `S1CORE-production-dll`; verify the resulting Actions run and artifact after
+  this change is pushed.
 - [x] Diagnostic and API metadata test projects completed successfully in
   this workspace.
 - [x] Production `S1CORE.dll` compiled locally against checksum-verified

@@ -192,6 +192,19 @@ internal sealed class MainThreadStallWatchdog : IDisposable
         }
     }
 
+    internal MainThreadStallRecord[] SnapshotRecords()
+    {
+        lock (sync)
+        {
+            long first = Math.Max(0, recordCount - records.Length);
+            int count = (int)(recordCount - first);
+            var snapshot = new MainThreadStallRecord[count];
+            for (int i = 0; i < count; i++)
+                snapshot[i] = records[(int)((first + i) % records.Length)];
+            return snapshot;
+        }
+    }
+
     internal static double DurationMilliseconds(MainThreadStallRecord record, long frequency)
         => frequency <= 0 ? 0 : record.DurationTicks * 1000d / frequency;
 

@@ -27,6 +27,14 @@ internal static class NativeUiFocusHooks
 
     internal static bool HasActiveScreen => activeScreen != null && scopes.Count > 0;
 
+    internal static string[] GetFocusSnapshot()
+        => scopes.Select(scope =>
+        {
+            object? selection = Read(scope.Panel, "CurrentSelectedSelectable");
+            object? gameObject = Read(selection, "gameObject");
+            return $"panel={Read(scope.Panel, "name") ?? scope.Panel.GetType().FullName}; selected={Read(gameObject, "name") ?? "(none)"}; selectableType={selection?.GetType().FullName ?? "(none)"}";
+        }).Take(32).ToArray();
+
     internal static void Update(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
         logger = warningLogger;
@@ -37,10 +45,10 @@ internal static class NativeUiFocusHooks
             return;
         try
         {
-            Type[] panelSelection = [panel, selectable, typeof(bool), typeof(bool)];
+            Type[] panelSelection = new[] { panel, selectable, typeof(bool), typeof(bool) };
             MethodInfo? setPanel = ExactMethod(screen, "SetCurrentSelectedPanel", typeof(void), panelSelection);
             MethodInfo? setSelection = ExactMethod(screen, "SetCurrentSelectedPanel", typeof(void),
-                [selectable, typeof(bool), typeof(bool)]);
+                new[] { selectable, typeof(bool), typeof(bool) });
             MethodInfo? previous = ExactMethod(screen, "SetToPreviousSelectedPanel", typeof(void), Type.EmptyTypes);
             MethodInfo? disable = ExactMethod(screen, "OnDisable", typeof(void), Type.EmptyTypes);
             MethodInfo? destroy = ExactMethod(screen, "OnDestroy", typeof(void), Type.EmptyTypes);
@@ -162,7 +170,7 @@ internal static class NativeUiFocusHooks
     private static void Select(object panel, object selectable)
     {
         var methods = GetPanelMethods(panel);
-        methods.Select?.Invoke(panel, [selectable, true]);
+        methods.Select?.Invoke(panel, new object?[] { selectable, true });
     }
 
     private static void ScrollToSelection(object panel)
@@ -178,7 +186,7 @@ internal static class NativeUiFocusHooks
             return methods;
         Type? selectable = SelectableType.Value;
         MethodInfo? select = selectable == null ? null
-            : panel.GetType().GetMethod("SelectSelectable", Members, null, [selectable, typeof(bool)], null);
+            : panel.GetType().GetMethod("SelectSelectable", Members, null, new[] { selectable, typeof(bool) }, null);
         MethodInfo? scroll = panel.GetType().GetMethod("ScrollToCurrentSelectedSelectable", Members,
             null, Type.EmptyTypes, null);
         panelMethods[panel.GetType()] = methods = (select, scroll);

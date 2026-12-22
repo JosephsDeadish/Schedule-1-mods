@@ -1,0 +1,354 @@
+using System.Diagnostics;
+using System.Reflection;
+using HarmonyLib;
+using MelonLoader;
+
+namespace CompatibilityHelper;
+
+internal sealed class ModCallbackProfiler
+{
+    private const int MaximumCallbacks = 256;
+    private const int MaximumNesting = 64;
+    private static readonly string[] CallbackNames = { "OnUpdate", "OnLateUpdate", "OnFixedUpdate" };
+    private static readonly BindingFlags InstanceMethods =
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private static readonly MethodInfo PrefixMethod =
+        typeof(ModCallbackProfiler).GetMethod(nameof(Prefix), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo FinalizerMethod =
+        typeof(ModCallbackProfiler).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly Dictionary<MethodBase, int> CallbackIndices = new();
+    private static readonly List<CallbackStatistics> Statistics = new();
+    private static readonly List<MethodBase> PatchedMethods = new();
+    [ThreadStatic] private static CallbackFrame[]? callbackStack;
+    [ThreadStatic] private static int callbackDepth;
+    private bool enabled;
+    private long nextScanAt;
+    private long profilingStartedAt;
+    private bool limitWarningLogged;
+
+    internal bool Enabled => enabled;
+
+    internal void Update(
+        HarmonyLib.Harmony harmony,
+        bool shouldEnable,
+        IEnumerable<MelonBase> melons,
+        Action<string> warningLogger,
+        Action<string> activityReporter)
+    {
+        if (enabled != shouldEnable)
+        {
+            enabled = shouldEnable;
+            if (!enabled)
+            {
+                Unpatch(harmony, warningLogger);
+                ResetActivity(activityReporter);
+                return;
+            }
+            nextScanAt = 0;
+            profilingStartedAt = Stopwatch.GetTimestamp();
+        }
+
+        reportActivity = activityReporter;
+        if (!enabled)
+            return;
+        activeProfiler = this;
+        if (Stopwatch.GetTimestamp() < nextScanAt)
+            return;
+
+        nextScanAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
+        MelonBase[] snapshot;
+        try { snapshot = melons.ToArray(); }
+        catch (Exception ex)
+        {
+            warningLogger($"Mod callback inventory could not be refreshed ({ex.GetType().Name}); the current callback profile remains active.");
+            return;
+        }
+
+        foreach (MelonBase melon in snapshot)
+        {
+            Type melonType;
+            try { melonType = melon.GetType(); }
+            catch { continue; }
+            if (melonType.Assembly == typeof(CompatibilityHelperMod).Assembly)
+                continue;
+
+            foreach (string callbackName in CallbackNames)
+            {
+                MethodInfo? callback;
+                try { callback = melonType.GetMethod(callbackName, InstanceMethods, null, Type.EmptyTypes, null); }
+                catch { continue; }
+                if (!IsOverride(callback, typeof(MelonBase)) || callback!.DeclaringType != melonType)
+                    continue;
+                RegisterAndPatch(harmony, melon, callback, warningLogger);
+            }
+        }
+    }
+
+    internal void LogReport(Action<string> logger, int maximumEntries = 20)
+    {
+        foreach (string line in GetReportLines(maximumEntries))
+            logger(line);
+    }
+
+    internal string[] GetReportLines(int maximumEntries = 20)
+    {
+        CallbackStatistics[] snapshot;
+        lock (Statistics)
+            snapshot = Statistics.ToArray();
+        CallbackStatistics[] ordered = snapshot
+            .OrderByDescending(entry => Interlocked.Read(ref entry.TotalInclusiveTicks))
+            .ThenBy(entry => entry.Label, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Clamp(maximumEntries, 1, 50))
+            .ToArray();
+
+        double durationSeconds = Math.Max(0, Stopwatch.GetTimestamp() - profilingStartedAt)
+            / (double)Stopwatch.Frequency;
+        var lines = new List<string>(ordered.Length + 1)
+        {
+            $"Mod callback profiling: {snapshot.Length} callbacks tracked (top {ordered.Length}), maximum {MaximumCallbacks}, enabled for {durationSeconds:F1} s; per-callback managed allocations are current-thread deltas, and inclusive time includes nested callbacks."
+        };
+        foreach (CallbackStatistics entry in ordered)
+        {
+            long count = Interlocked.Read(ref entry.InvocationCount);
+            long inclusive = Interlocked.Read(ref entry.TotalInclusiveTicks);
+            long exclusive = Interlocked.Read(ref entry.TotalExclusiveTicks);
+            long allocated = Interlocked.Read(ref entry.TotalAllocatedBytes);
+            double inclusiveMs = inclusive * 1000d / Stopwatch.Frequency;
+            double exclusiveMs = exclusive * 1000d / Stopwatch.Frequency;
+            double callsPerSecond = durationSeconds > 0 ? count / durationSeconds : 0;
+            lines.Add($"{entry.Label}: {count} calls ({callsPerSecond:F2}/s); inclusive total/avg/max {inclusiveMs:F2}/{AverageMs(inclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxInclusiveTicks)):F2} ms; exclusive total/avg/max {exclusiveMs:F2}/{AverageMs(exclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxExclusiveTicks)):F2} ms; managed allocation total/avg/max {allocated}/{Average(allocated, count):F1}/{Interlocked.Read(ref entry.MaxAllocatedBytes)} bytes.");
+        }
+        return lines.ToArray();
+    }
+
+    private static bool IsOverride(MethodInfo? method, Type baseType)
+    {
+        if (method == null || method.IsStatic || method.ReturnType != typeof(void)
+            || method.GetParameters().Length != 0 || !method.IsVirtual
+            || method.DeclaringType == null || method.DeclaringType == baseType)
+            return false;
+        try { return method.GetBaseDefinition().DeclaringType == baseType; }
+        catch { return false; }
+    }
+
+    private void RegisterAndPatch(
+        HarmonyLib.Harmony harmony,
+        MelonBase melon,
+        MethodInfo callback,
+        Action<string> warningLogger)
+    {
+        lock (CallbackIndices)
+        {
+            if (CallbackIndices.ContainsKey(callback))
+                return;
+            if (Statistics.Count >= MaximumCallbacks)
+            {
+                if (!limitWarningLogged)
+                {
+                    limitWarningLogged = true;
+                    warningLogger($"Mod callback profiler reached its {MaximumCallbacks}-callback limit; additional callbacks are not instrumented.");
+                }
+                return;
+            }
+
+            string owner;
+            try
+            {
+                string modName = melon.Info?.Name ?? melon.MelonTypeName;
+                string version = melon.Info?.Version.ToString() ?? "version unavailable";
+                AssemblyName assembly = callback.DeclaringType!.Assembly.GetName();
+                owner = $"{modName} {version} ({assembly.Name} {assembly.Version}) [{callback.DeclaringType.FullName}]";
+            }
+            catch
+            {
+                owner = $"{callback.DeclaringType?.Assembly.GetName().Name ?? "unknown mod"} [{callback.DeclaringType?.FullName}]";
+            }
+
+            string label = $"{owner}.{callback.Name}";
+            var entry = new CallbackStatistics(label);
+            int index = Statistics.Count;
+            Statistics.Add(entry);
+            CallbackIndices.Add(callback, index);
+            try
+            {
+                harmony.Patch(callback,
+                    prefix: new HarmonyMethod(PrefixMethod),
+                    finalizer: new HarmonyMethod(FinalizerMethod));
+                PatchedMethods.Add(callback);
+            }
+            catch (Exception ex)
+            {
+                CallbackIndices.Remove(callback);
+                Statistics.RemoveAt(Statistics.Count - 1);
+                warningLogger($"Callback profiler could not instrument {label} ({ex.GetType().Name}); the callback remains unchanged.");
+            }
+        }
+    }
+
+    private static void Prefix(MethodBase __originalMethod, out CallbackInvocation __state)
+    {
+        __state = default;
+        try
+        {
+            if (!CallbackIndices.TryGetValue(__originalMethod, out int index))
+                return;
+
+            CallbackFrame[] stack = callbackStack ?? (callbackStack = new CallbackFrame[MaximumNesting]);
+            int depth = callbackDepth;
+            if (depth >= stack.Length)
+                return;
+
+            long startedAt = Stopwatch.GetTimestamp();
+            long allocatedAt = GC.GetAllocatedBytesForCurrentThread();
+            stack[depth] = new CallbackFrame(index, startedAt, allocatedAt);
+            callbackDepth = depth + 1;
+            __state = new CallbackInvocation(index, depth, startedAt, allocatedAt);
+            ModCallbackProfiler? profiler = Volatile.Read(ref activeProfiler);
+            profiler?.ReportActivity(Statistics[index].Activity);
+        }
+        catch
+        {
+            __state = default;
+        }
+    }
+
+    private Action<string>? reportActivity;
+
+    private static Exception? Finalizer(Exception? __exception, CallbackInvocation __state)
+    {
+        if (!__state.IsValid)
+            return __exception;
+        try
+        {
+            long elapsedTicks = Math.Max(0, Stopwatch.GetTimestamp() - __state.StartedAt);
+            long allocatedBytes = Math.Max(0,
+                GC.GetAllocatedBytesForCurrentThread() - __state.AllocatedAtStart);
+            CallbackFrame[]? stack = callbackStack;
+            int depth = callbackDepth;
+            if (stack == null || depth != __state.Depth + 1
+                || stack[__state.Depth].StatisticsIndex != __state.StatisticsIndex)
+                return __exception;
+
+            long exclusiveTicks = Math.Max(0, elapsedTicks - stack[__state.Depth].ChildTicks);
+            Record(Statistics[__state.StatisticsIndex], elapsedTicks, exclusiveTicks, allocatedBytes);
+            callbackDepth = __state.Depth;
+            if (__state.Depth > 0)
+                stack[__state.Depth - 1].ChildTicks += elapsedTicks;
+            var profiler = Volatile.Read(ref activeProfiler);
+            if (profiler != null)
+                profiler.ReportActivity(__state.Depth > 0
+                    ? Statistics[stack[__state.Depth - 1].StatisticsIndex].Activity
+                    : "outside mod callback");
+        }
+        catch { }
+        return __exception;
+    }
+
+    private static ModCallbackProfiler? activeProfiler;
+
+    private void ReportActivity(string activity)
+    {
+        try { reportActivity?.Invoke(activity); }
+        catch { }
+    }
+
+    private static void Record(CallbackStatistics entry, long inclusive, long exclusive, long allocated)
+    {
+        Interlocked.Increment(ref entry.InvocationCount);
+        Interlocked.Add(ref entry.TotalInclusiveTicks, inclusive);
+        Interlocked.Add(ref entry.TotalExclusiveTicks, exclusive);
+        Interlocked.Add(ref entry.TotalAllocatedBytes, allocated);
+        UpdateMaximum(ref entry.MaxInclusiveTicks, inclusive);
+        UpdateMaximum(ref entry.MaxExclusiveTicks, exclusive);
+        UpdateMaximum(ref entry.MaxAllocatedBytes, allocated);
+    }
+
+    private static void UpdateMaximum(ref long target, long value)
+    {
+        long current;
+        while (value > (current = Interlocked.Read(ref target))
+            && Interlocked.CompareExchange(ref target, value, current) != current) { }
+    }
+
+    private void Unpatch(HarmonyLib.Harmony harmony, Action<string> warningLogger)
+    {
+        foreach (MethodBase callback in PatchedMethods.ToArray())
+        {
+            try
+            {
+                harmony.Unpatch(callback, PrefixMethod);
+                harmony.Unpatch(callback, FinalizerMethod);
+            }
+            catch (Exception ex)
+            {
+                warningLogger($"Callback profiler could not remove its hooks from {callback.DeclaringType?.FullName}.{callback.Name} ({ex.GetType().Name}).");
+            }
+        }
+        PatchedMethods.Clear();
+        lock (CallbackIndices)
+            CallbackIndices.Clear();
+        lock (Statistics)
+            Statistics.Clear();
+        limitWarningLogged = false;
+    }
+
+    private void ResetActivity(Action<string> activityReporter)
+    {
+        reportActivity = activityReporter;
+        activeProfiler = null;
+        activityReporter("outside mod callback");
+    }
+
+    private static double TicksToMs(long ticks) => ticks * 1000d / Stopwatch.Frequency;
+    private static double AverageMs(long ticks, long count) => count <= 0 ? 0 : TicksToMs(ticks) / count;
+    private static double Average(long value, long count) => count <= 0 ? 0 : (double)value / count;
+
+    private sealed class CallbackStatistics
+    {
+        internal CallbackStatistics(string label)
+        {
+            Label = label;
+            Activity = $"Mod callback: {label}";
+        }
+        internal string Label { get; }
+        internal string Activity { get; }
+        internal long InvocationCount;
+        internal long TotalInclusiveTicks;
+        internal long TotalExclusiveTicks;
+        internal long MaxInclusiveTicks;
+        internal long MaxExclusiveTicks;
+        internal long TotalAllocatedBytes;
+        internal long MaxAllocatedBytes;
+    }
+
+    private struct CallbackFrame
+    {
+        internal CallbackFrame(int statisticsIndex, long startedAt, long allocatedAtStart)
+        {
+            StatisticsIndex = statisticsIndex;
+            StartedAt = startedAt;
+            AllocatedAtStart = allocatedAtStart;
+            ChildTicks = 0;
+        }
+        internal int StatisticsIndex;
+        internal long StartedAt;
+        internal long AllocatedAtStart;
+        internal long ChildTicks;
+    }
+
+    private readonly struct CallbackInvocation
+    {
+        internal CallbackInvocation(int statisticsIndex, int depth, long startedAt, long allocatedAtStart)
+        {
+            StatisticsIndex = statisticsIndex;
+            Depth = depth;
+            StartedAt = startedAt;
+            AllocatedAtStart = allocatedAtStart;
+        }
+        internal int StatisticsIndex { get; }
+        internal int Depth { get; }
+        internal long StartedAt { get; }
+        internal long AllocatedAtStart { get; }
+        internal bool IsValid => StartedAt != 0;
+    }
+}

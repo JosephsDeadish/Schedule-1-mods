@@ -113,6 +113,18 @@ public sealed class ControllerActionRegistry
             activityReporter = reporter;
     }
 
+    internal ControllerActionSummary[] GetDiagnosticSnapshot()
+    {
+        lock (sync)
+            return entries.Values
+                .Select(entry => new ControllerActionSummary(
+                    entry.Key.Owner, entry.Key.Context, entry.Key.Action, entry.Trigger, entry.Faulted))
+                .OrderBy(entry => entry.Owner, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Context, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Action, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+    }
+
     internal void Tick()
     {
         long now = Stopwatch.GetTimestamp();
@@ -122,6 +134,13 @@ public sealed class ControllerActionRegistry
             : (float)((now - previous) / (double)Stopwatch.Frequency);
         Tick(deltaTime);
     }
+
+    internal readonly record struct ControllerActionSummary(
+        string Owner,
+        string Context,
+        string Action,
+        ControllerActionTrigger Trigger,
+        bool Faulted);
 
     internal void Tick(float deltaTime)
     {

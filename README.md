@@ -594,18 +594,18 @@ This adapter was checked against
 [SimpleCall commit `d1f5774`](https://github.com/tiagovitorino97/SimpleCall/tree/d1f57742119339cf1c317081b48259cdda27f50a);
 other versions and in-game controller behavior have not been tested.
 
-### Download a test build
+### Download a production DLL build
 
-Each push, pull request update, or manual run builds a test DLL. Open this
-repository's **Actions** tab, choose **Test build**, and select the successful
-run for the commit you want to test. Download the
-**S1CORE-test-build** artifact at the bottom of the run page.
+Each push, pull request update, or manual run executes regression tests and
+builds the production DLL. Open this repository's **Actions** tab, choose
+**Test build**, and select the successful run for the commit you want. Download
+the **S1CORE-production-dll** artifact at the bottom of the run page.
 Extract it and copy `Mods/S1CORE.dll` to the game's `Mods` folder.
 Install MelonLoader separately. No other mod is required; ModSettings and
 Mod Manager & Phone App are optional and are not included in the artifact.
 GitHub artifacts expire after 30 days; rerun the workflow to create a fresh
-one. Test builds are not automatically approved releases, and GitHub Actions
-must be enabled for the repository.
+artifact. Test builds are not automatically approved releases, and GitHub
+Actions must be enabled for the repository.
 
 ### Build
 
@@ -637,6 +637,14 @@ this project's reflection-based game API adapter. The CI build downloads the
 public MelonLoader 0.7.3 release archive, verifies its pinned SHA-256, and
 uses only `MelonLoader/net6` reference assemblies; it does not fetch or package
 game assemblies.
+
+The cloud build and GitHub Actions share the pinned dependency setup.
+`./eng/build-s1core.sh` downloads the official MelonLoader 0.7.3 archive,
+verifies its SHA-256, extracts only `MelonLoader/net6`, and passes the result
+as `MelonLoaderDir`. Run the script from a cloud development shell to
+reproduce the production build without installing the game or committing
+loader binaries. A direct `dotnet build` without `MelonLoaderDir` (or
+`GameDir`) fails because these references are intentionally not vendored.
 
 The output is `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll`.
 For Windows PowerShell, use the same command on one line with Windows paths.

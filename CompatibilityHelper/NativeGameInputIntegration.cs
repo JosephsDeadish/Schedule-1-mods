@@ -23,22 +23,22 @@ internal static class NativeGameInputIntegration
     private static Action<string>? logger;
 
     private static readonly (string Name, string[] Parameters)[] GameplayCallbacks =
-    [
-        ("OnJump", []),
-        ("OnSprint", []),
-        ("OnPrimaryClick", []),
-        ("OnSecondaryClick", []),
-        ("OnTertiaryClick", []),
-        ("OnInteract", []),
-        ("OnReload", []),
-        ("OnCrouch", []),
-        ("OnControllerCombo", ["UnityEngine.InputSystem.InputValue"]),
-        ("OnVehicleHandbrake", []),
-        ("OnVehicleResetCamera", []),
-        ("OnVehicleToggleLights", []),
-        ("OnSkateboardMount", []),
-        ("OnSkateboardDismount", [])
-    ];
+    {
+        ("OnJump", Array.Empty<string>()),
+        ("OnSprint", Array.Empty<string>()),
+        ("OnPrimaryClick", Array.Empty<string>()),
+        ("OnSecondaryClick", Array.Empty<string>()),
+        ("OnTertiaryClick", Array.Empty<string>()),
+        ("OnInteract", Array.Empty<string>()),
+        ("OnReload", Array.Empty<string>()),
+        ("OnCrouch", Array.Empty<string>()),
+        ("OnControllerCombo", new[] { "UnityEngine.InputSystem.InputValue" }),
+        ("OnVehicleHandbrake", Array.Empty<string>()),
+        ("OnVehicleResetCamera", Array.Empty<string>()),
+        ("OnVehicleToggleLights", Array.Empty<string>()),
+        ("OnSkateboardMount", Array.Empty<string>()),
+        ("OnSkateboardDismount", Array.Empty<string>())
+    };
 
     internal static void Update(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
@@ -81,7 +81,7 @@ internal static class NativeGameInputIntegration
         Type? inputValue = FindType("UnityEngine.InputSystem.InputValue");
         if (inputValue == null)
             return;
-        MethodInfo? method = FindExactMethod(gameInput, name, typeof(void), [inputValue]);
+        MethodInfo? method = FindExactMethod(gameInput, name, typeof(void), new[] { inputValue });
         if (method == null)
         {
             WarnAxes($"Native input hook skipped: {gameInput.FullName}.{name}(InputValue) did not match the exported signature.");

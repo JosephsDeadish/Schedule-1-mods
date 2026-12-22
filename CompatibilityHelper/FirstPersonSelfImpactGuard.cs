@@ -16,6 +16,9 @@ internal static class FirstPersonSelfImpactGuard
     private static Action<string>? logger;
     private static Action<string>? reportActivity;
 
+    internal static bool IsInstalled => installed;
+    internal static bool IsEnabled => enabled;
+
     internal static bool TryInstall(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
         logger = warningLogger;

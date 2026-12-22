@@ -16,28 +16,18 @@ jobs:
       - uses: actions/setup-dotnet@v4.3.1
         with:
           dotnet-version: 8.0.x
-      - name: Download build references
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/references"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/melonloader.zip" \
-            https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip
-          echo '5b2b2f3d1cd42b59ec886c5bdc2663edae87a0097a4f4a8f58c0965a99dda416  '"$RUNNER_TEMP/melonloader.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/melonloader.zip" 'MelonLoader/net6/*' -d "$RUNNER_TEMP/references"
-      - name: Build test DLL
+      - name: Run tests and build production DLL
         run: |
           dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csproj --configuration Release
           dotnet run --project tests/ApiMetadataExporter.Tests/ApiMetadataExporter.Tests.csproj --configuration Release
           dotnet build tools/ApiMetadataExporter/ApiMetadataExporter.csproj --configuration Release
-          dotnet build CompatibilityHelper/CompatibilityHelper.csproj --configuration Release \
-            -p:MelonLoaderDir="$RUNNER_TEMP/references/MelonLoader"
+          ./eng/build-s1core.sh
           mkdir -p "$RUNNER_TEMP/package/Mods"
           cp CompatibilityHelper/bin/Release/net6.0/S1CORE.dll "$RUNNER_TEMP/package/Mods/"
-      - name: Upload test build
+      - name: Upload production DLL
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: S1CORE-test-build
+          name: S1CORE-production-dll
           path: ${{ runner.temp }}/package/
           if-no-files-found: error
           retention-days: 30
