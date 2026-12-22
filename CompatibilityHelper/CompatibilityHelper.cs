@@ -388,10 +388,11 @@ public sealed class CompatibilityHelperMod : MelonMod
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()
             : 0f;
-        bool actionContextAvailable = true;
         bool needsActionContext = nativeGameInput.Value || nativeUiInput.Value || phoneNavigation.Value
             || controllerPhoneScrolling.Value || controllerActionRegistryEnabled.Value
             || chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value;
+        bool actionContextAvailable = false;
+        if (needsActionContext)
         {
             actionContextAvailable = PhoneUiInputContext.UpdateContextTracking(HarmonyInstance,
                 message => LoggerInstance.Warning(message));
