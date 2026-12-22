@@ -41,6 +41,13 @@ internal static class ControllerInputContextRouterTests
             "Only positively owned phone context may suppress gameplay actions.");
         Check(NativeInputRoutingPolicy.SuppressesGameplayInput("ui"),
             "Only positively owned UI context may suppress gameplay actions.");
+        foreach (string context in new[] { " PHONE ", "\tUi\n", "MODAL", " Menu ", " InVeNtOrY " })
+            Check(NativeInputRoutingPolicy.SuppressesGameplayInput(context),
+                "Owned contexts must remain case-insensitive and ignore surrounding whitespace.");
+        Check(!NativeInputRoutingPolicy.SuppressesGameplayInput(null)
+            && !NativeInputRoutingPolicy.SuppressesGameplayInput(" \t")
+            && !NativeInputRoutingPolicy.SuppressesGameplayInput("phone-extra"),
+            "Empty and unrecognized contexts must remain native pass-through.");
         Check(NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("gameplay", "phone")
             && NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("phone", "gameplay"),
             "Axes may clear only on verified ownership transitions.");

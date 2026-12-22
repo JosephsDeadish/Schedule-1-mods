@@ -7,11 +7,12 @@ internal static class NativeInputRoutingPolicy
         if (string.IsNullOrWhiteSpace(context))
             return false;
 
-        return context.Trim().ToLowerInvariant() switch
-        {
-            "phone" or "ui" or "modal" or "menu" or "inventory" => true,
-            _ => false
-        };
+        ReadOnlySpan<char> normalized = context.AsSpan().Trim();
+        return normalized.Equals("phone", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("ui", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("modal", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("menu", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("inventory", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsVerifiedAxisClearTransition(string? previousContext, string? currentContext)
