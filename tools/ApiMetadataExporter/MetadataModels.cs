@@ -23,10 +23,12 @@ public sealed record AssemblyRecord(
 
 public sealed record TypeRecord(
     string FullName,
+    string Namespace,
     string Kind,
     string? BaseType,
     IReadOnlyList<string> Interfaces,
     IReadOnlyList<string> Attributes,
+    string Visibility,
     IReadOnlyList<MethodRecord> Methods,
     IReadOnlyList<FieldRecord> Fields,
     IReadOnlyList<PropertyRecord> Properties,
@@ -38,9 +40,10 @@ public sealed record MethodRecord(
     IReadOnlyList<string> ParameterTypes,
     IReadOnlyList<string> Attributes,
     bool IsPublic,
-    bool IsStatic);
-
-public sealed record FieldRecord(string Name, string Type, IReadOnlyList<string> Attributes, bool IsPublic);
+    bool IsStatic,
+    bool IsVirtual,
+    string Accessibility);
+public sealed record FieldRecord(string Name, string Type, IReadOnlyList<string> Attributes, bool IsPublic, string Accessibility);
 public sealed record PropertyRecord(string Name, string Type, IReadOnlyList<string> Attributes);
 public sealed record EventRecord(string Name, string Type, IReadOnlyList<string> Attributes);
 public sealed record ReferenceRecord(string Assembly, string DeclaringType, string Member, string Signature);

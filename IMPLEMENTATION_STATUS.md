@@ -16,6 +16,40 @@ below.
   `Assembly-CSharp.dll` or generated game assembly is in CI or source control.
 - [ ] **Runtime-unverified:** loading the compiled DLL against the user's
   Schedule I installation and its generated Unity/Il2CppInterop/game APIs.
+- [x] **Implemented:** standalone `tools/ApiMetadataExporter` statically
+  inspects managed PE/CLI metadata through `PEReader`; target assemblies are
+  neither loaded nor executed. It inventories names, versions, hashes, MVIDs,
+  namespaces, types, visibility, bases/interfaces, methods, fields, properties,
+  events, attributes, dependencies, relevant Unity/UI/Input/Harmony references,
+  and Harmony patch attribute constructor arguments where available.
+- [x] **Implemented:** the exporter writes a structured JSON inventory,
+  compact topic reports, and `ApiMetadataExport.zip`; it omits source binaries,
+  method bodies, assets and absolute input paths. `--validate` checks JSON or
+  archive structure and assembly hashes. The output also includes a manifest
+  for existing S1CORE reflection hooks, and `--validate-targets` checks each
+  type alias and exact return/parameter signature (plus virtual status where
+  required) against the exported metadata, including inherited methods.
+- [x] **CI integrated:** the diagnostics workflow runs exporter fixture tests
+  and a Windows x64 publish job uploads the framework-dependent .NET 8 utility.
+- [ ] **User action/runtime inputs pending:** run the exporter against the
+  installed Schedule I 0.4.7f12/MelonLoader 0.7.3 environment, verify observed
+  versions, inspect the archive and provide it for version-specific integration
+  work. The repository does not contain game or installed mod assemblies.
+- [ ] **Metadata/runtime boundary:** the manifest validates static declarations
+  only; it cannot establish that Harmony hooks install or execute in the game.
+  The manifest also does not yet cover every reflection lookup in S1CORE or
+  third-party mod adapter signature.
+- [ ] **Not implemented:** opt-in in-game targeted diagnostic export of active
+  UI hierarchy/focus, equipment/collider ownership, runtime hit queries,
+  per-mod callback timings and stalls. Static metadata reports do not replace
+  runtime behavior diagnostics.
+- [ ] **Not implemented:** automatic version-gated validation of every
+  production Harmony target against user-supplied metadata. The exporter
+  provides metadata and structural validation for cloud review/tests; existing
+  production hooks retain their individual reflection signature checks.
+
+Exporter run and validation instructions are in `README.md` under
+**Static game and mod API metadata export**.
 
 Production build command, using an installed MelonLoader:
 

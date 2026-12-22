@@ -22,6 +22,19 @@ internal static class Program
                 Console.WriteLine("Metadata export structure and assembly hashes are valid.");
                 return 0;
             }
+            if (parsed.TryGetValue("validate-targets", out string? targetsPath))
+            {
+                ExportDocument exportedMetadata = ExportReader.Read(targetsPath);
+                IReadOnlyList<string> validationErrors = MetadataValidator.ValidateReflectionTargets(
+                    exportedMetadata, ExportReader.ReadDefaultTargets());
+                foreach (string error in validationErrors)
+                    Console.Error.WriteLine(error);
+                if (validationErrors.Count != 0)
+                    return 1;
+                Console.WriteLine($"All {ExportReader.ReadDefaultTargets().Count} recorded S1CORE reflection targets match the exported metadata.");
+                Console.WriteLine($"Observed game version: {exportedMetadata.GameVersion ?? "(not detected)"}; MelonLoader: {exportedMetadata.MelonLoaderVersion ?? "(not detected)"}.");
+                return 0;
+            }
 
             bool interactive = parsed.ContainsKey("interactive")
                 || (args.Length == 0 && !Console.IsInputRedirected);
@@ -76,10 +89,10 @@ internal static class Program
     {
         if (arguments.TryGetValue(optionName, out string? supplied))
             return Path.GetFullPath(supplied);
+        if (interactive)
+            return PromptDirectory($"Optional {optionName} directory (press Enter to use the detected path or skip)", automatic);
         if (!string.IsNullOrWhiteSpace(automatic) && Directory.Exists(automatic))
             return Path.GetFullPath(automatic);
-        if (interactive)
-            return PromptDirectory($"Optional {optionName} directory (press Enter to skip)", null);
         return string.Empty;
     }
 
@@ -139,7 +152,7 @@ internal static class Program
             if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new ArgumentException($"Expected a value after {arg}.");
             string name = arg[2..];
-            if (name is not ("game-dir" or "assemblies" or "net6" or "mods" or "plugins" or "userlibs" or "output" or "validate"))
+            if (name is not ("game-dir" or "assemblies" or "net6" or "mods" or "plugins" or "userlibs" or "output" or "validate" or "validate-targets"))
                 throw new ArgumentException($"Unknown option: {arg}");
             parsed[name] = args[++i];
         }
@@ -164,6 +177,7 @@ internal static class Program
               --userlibs PATH   UserLibs
               --output PATH     Output directory (default: ./ApiMetadataExport)
               --validate PATH   Validate api-metadata.json or ApiMetadataExport.zip
+              --validate-targets PATH Check known S1CORE Harmony target signatures against the export
               --interactive     Prompt for missing directories
 
             The output directory contains api-metadata.json, topic reports, and

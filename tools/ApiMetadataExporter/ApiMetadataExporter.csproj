@@ -6,4 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>S1CORE.ApiMetadataExporter</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="ReflectionTargets.json" />
+  </ItemGroup>
 </Project>

@@ -5,16 +5,51 @@ namespace S1Core.ApiMetadataExporter;
 
 public static class MetadataValidator
 {
+    public static IReadOnlyList<string> ValidateReflectionTargets(
+        ExportDocument document,
+        IEnumerable<ReflectionTarget> targets)
+    {
+        var typeIndex = document.Assemblies.SelectMany(assembly => assembly.Types)
+            .GroupBy(type => type.FullName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var errors = new List<string>();
+        foreach (ReflectionTarget target in targets)
+        {
+            bool typeFound = false;
+            bool methodFound = false;
+            foreach (string typeName in target.TypeNames)
+                if (typeIndex.TryGetValue(typeName, out TypeRecord? found))
+                {
+                    typeFound = true;
+                    if (HasMethod(typeIndex, found, target, new HashSet<string>(StringComparer.Ordinal)))
+                    {
+                        methodFound = true;
+                        break;
+                    }
+                }
+            if (!typeFound)
+            {
+                errors.Add($"{target.Id}: none of the expected types were found in this metadata export.");
+                continue;
+            }
+            if (!methodFound)
+                errors.Add($"{target.Id}: exact signature {target.ReturnType} {target.Method} with the declared parameter types was not found.");
+        }
+        return errors;
+    }
+
     public static IReadOnlyList<string> ValidateFile(string path)
     {
         try
         {
+            var errors = new List<string>();
+            if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                errors.AddRange(ValidateArchiveEntries(path));
             using Stream stream = path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                 ? OpenJsonEntry(path)
                 : File.OpenRead(path);
             using JsonDocument json = JsonDocument.Parse(stream);
             JsonElement root = json.RootElement;
-            var errors = new List<string>();
             if (!root.TryGetProperty("schemaVersion", out JsonElement schema)
                 || schema.GetInt32() != 1)
                 errors.Add("Unsupported or missing schemaVersion.");
@@ -30,7 +65,9 @@ public static class MetadataValidator
                 string fileName = assembly.GetProperty("fileName").GetString() ?? string.Empty;
                 string hash = assembly.GetProperty("sha256").GetString() ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(source) || Path.IsPathRooted(fileName)
-                    || fileName != Path.GetFileName(fileName))
+                    || fileName.Contains('/') || fileName.Contains('\\')
+                    || fileName != Path.GetFileName(fileName)
+                    || source.Contains('/') || source.Contains('\\') || Path.IsPathRooted(source))
                     errors.Add($"Invalid or path-bearing assembly entry: {fileName}.");
                 if (hash.Length != 64 || !hash.All(Uri.IsHexDigit))
                     errors.Add($"Invalid SHA-256 for {fileName}.");
@@ -38,7 +75,8 @@ public static class MetadataValidator
             return errors;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+            or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException
+            or FormatException or OverflowException)
         {
             return [$"Could not validate metadata export ({ex.GetType().Name})."];
         }
@@ -53,7 +91,9 @@ public static class MetadataValidator
         foreach (AssemblyRecord assembly in document.Assemblies)
         {
             if (string.IsNullOrWhiteSpace(assembly.Source) || string.IsNullOrWhiteSpace(assembly.FileName)
-                || Path.IsPathRooted(assembly.FileName) || assembly.FileName != Path.GetFileName(assembly.FileName))
+                || Path.IsPathRooted(assembly.Source) || assembly.Source.Contains('/') || assembly.Source.Contains('\\')
+                || Path.IsPathRooted(assembly.FileName) || assembly.FileName.Contains('/') || assembly.FileName.Contains('\\')
+                || assembly.FileName != Path.GetFileName(assembly.FileName))
                 errors.Add("Assembly source must be a category and file name must not contain a path.");
             if (assembly.Sha256.Length != 64 || !assembly.Sha256.All(Uri.IsHexDigit))
                 errors.Add($"Invalid SHA-256 for {assembly.FileName}.");
@@ -92,5 +132,40 @@ public static class MetadataValidator
         entryStream.CopyTo(buffer);
         buffer.Position = 0;
         return buffer;
+    }
+
+    private static IReadOnlyList<string> ValidateArchiveEntries(string path)
+    {
+        using ZipArchive archive = ZipFile.OpenRead(path);
+        var errors = new List<string>();
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            string name = entry.FullName;
+            if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"Archive contains a DLL: {Path.GetFileName(name)}.");
+            if (name.StartsWith('/') || name.Contains('\\')
+                || name.Split('/').Any(part => part is "." or ".."))
+                errors.Add("Archive contains an unsafe entry path.");
+        }
+        return errors;
+    }
+
+    private static bool HasMethod(
+        IReadOnlyDictionary<string, TypeRecord> typeIndex,
+        TypeRecord type,
+        ReflectionTarget target,
+        HashSet<string> visited)
+    {
+        if (!visited.Add(type.FullName))
+            return false;
+        if (type.Methods.Any(method => method.Name == target.Method
+            && method.ReturnType == target.ReturnType
+            && (!target.RequiresVirtual || method.IsVirtual)
+            && method.ParameterTypes.Count == target.ParameterTypeNames.Count
+            && method.ParameterTypes.Select((actual, index) =>
+                target.ParameterTypeNames[index].Contains(actual, StringComparer.Ordinal)).All(matches => matches)))
+            return true;
+        return type.BaseType != null && typeIndex.TryGetValue(type.BaseType, out TypeRecord? baseType)
+            && HasMethod(typeIndex, baseType, target, visited);
     }
 }

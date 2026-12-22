@@ -1,5 +1,60 @@
 # Schedule-1-mods
 
+## Static game and mod API metadata export
+
+The `S1CORE-api-metadata-exporter-win-x64` artifact from the GitHub Actions
+**Test build** workflow is a standalone .NET 8 Windows x64 console utility.
+Download and extract that artifact, then run
+`S1CORE.ApiMetadataExporter.exe --interactive` in PowerShell. Install the
+.NET 8 runtime if Windows does not already have it. The tool searches the
+current directory, `SCHEDULE1_GAME_DIR`, and the default Steam library for a
+Schedule I installation; pass `--game-dir` to select another install.
+Interactive prompts let you confirm or select the `MelonLoader/Il2CppAssemblies`,
+`MelonLoader/net6`, `Mods`, `Plugins`, and `UserLibs` directories. All paths can
+also be supplied directly:
+
+```powershell
+.\S1CORE.ApiMetadataExporter.exe `
+  --game-dir "C:\Program Files (x86)\Steam\steamapps\common\Schedule I" `
+  --assemblies "C:\...\Schedule I\MelonLoader\Il2CppAssemblies" `
+  --net6 "C:\...\Schedule I\MelonLoader\net6" `
+  --mods "C:\...\Schedule I\Mods" `
+  --plugins "C:\...\Schedule I\Plugins" `
+  --userlibs "C:\...\Schedule I\UserLibs" `
+  --output ".\ApiMetadataExport"
+```
+
+The output directory contains `api-metadata.json`, compact topic reports, and
+`ApiMetadataExport.zip`. The archive can be supplied to a cloud coding agent;
+it contains assembly names, versions, SHA-256 hashes, dependency identities,
+type/member signatures and relevant UI, input, and Harmony metadata. Topic
+reports separate game/dependencies, phone/UI, controller input, player/camera,
+combat, avatar/equipment, vehicles, NPC/navigation, scene lifecycle, installed
+mods, mod input handlers, and Harmony patch declarations. Harmony patch target
+arguments are included where they are encoded in attribute constructor
+metadata. Validate an archive or JSON file before sharing:
+
+```powershell
+.\S1CORE.ApiMetadataExporter.exe --validate ".\ApiMetadataExport\ApiMetadataExport.zip"
+.\S1CORE.ApiMetadataExporter.exe --validate-targets ".\ApiMetadataExport\ApiMetadataExport.zip"
+```
+
+The second command checks the known S1CORE reflection/Harmony targets against
+the inspected type, method, return, and parameter signatures. The expected
+targets are also included as `reflection-targets.json` in the archive. A match
+validates static metadata only; it does not prove that a Harmony hook installs
+or runs successfully.
+
+The exporter uses `PEReader`/`System.Reflection.Metadata`; it does not load or
+execute inspected assemblies. It never copies DLLs, method bodies, assets,
+saves, absolute input paths, or credentials into the output. It does export
+installed assembly/mod names, file hashes, and API names/signatures; review the
+generated archive before sharing it. An observed executable product version
+can be missing or differ from the installed game build, so confirm that the
+export describes Schedule I **0.4.7f12** and MelonLoader **0.7.3**. Metadata
+signatures and Harmony declarations are not proof that a hook executes or that
+a mod behaves as expected; validate runtime behavior in game.
+
 ## S1CORE
 
 A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:

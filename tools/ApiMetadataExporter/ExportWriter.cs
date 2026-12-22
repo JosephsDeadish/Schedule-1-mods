@@ -1,19 +1,11 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace S1Core.ApiMetadataExporter;
 
 public static class ExportWriter
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     private static readonly (string FileName, string Title, string[] Terms)[] Reports =
     [
         ("game-dependencies.txt", "Game and dependency inventory", ["game", "schedule", "UnityEngine", "MelonLoader", "Il2Cpp"]),
@@ -35,7 +27,7 @@ public static class ExportWriter
         MetadataValidator.ThrowIfInvalid(document);
         Directory.CreateDirectory(outputDirectory);
         string jsonPath = Path.Combine(outputDirectory, "api-metadata.json");
-        File.WriteAllText(jsonPath, JsonSerializer.Serialize(document, JsonOptions), new UTF8Encoding(false));
+        File.WriteAllText(jsonPath, JsonSerializer.Serialize(document, MetadataJson.Options), new UTF8Encoding(false));
         foreach (var report in Reports)
             File.WriteAllText(Path.Combine(outputDirectory, report.FileName),
                 BuildReport(document, report.Title, report.Terms), new UTF8Encoding(false));
@@ -47,17 +39,30 @@ public static class ExportWriter
             No DLLs, assets, method bodies, save files, or absolute source paths are included.
             Assembly SHA-256 values identify the inspected files; signatures do not prove runtime behavior.
             See api-metadata.json for the complete structured inventory and the topic reports for compact review.
+            reflection-targets.json records exact S1CORE hook signatures for --validate-targets checks.
             """;
         File.WriteAllText(Path.Combine(outputDirectory, "README.txt"), readme, new UTF8Encoding(false));
+        using (Stream? manifest = ExportReader.GetDefaultTargetsStream())
+        {
+            if (manifest == null)
+                throw new InvalidDataException("Built-in reflection target manifest was not embedded.");
+            using var targetOutput = File.Create(Path.Combine(outputDirectory, "reflection-targets.json"));
+            manifest.CopyTo(targetOutput);
+        }
 
         string archivePath = Path.Combine(outputDirectory, "ApiMetadataExport.zip");
         if (File.Exists(archivePath))
             File.Delete(archivePath);
+        string[] generatedFiles =
+        [
+            jsonPath,
+            .. Reports.Select(report => Path.Combine(outputDirectory, report.FileName)),
+            Path.Combine(outputDirectory, "README.txt"),
+            Path.Combine(outputDirectory, "reflection-targets.json")
+        ];
         using (ZipArchive archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
         {
-            foreach (string file in Directory.EnumerateFiles(outputDirectory)
-                .Where(file => !string.Equals(file, archivePath, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(Path.GetFileName, StringComparer.Ordinal))
+            foreach (string file in generatedFiles.OrderBy(Path.GetFileName, StringComparer.Ordinal))
                 archive.CreateEntryFromFile(file, Path.GetFileName(file), CompressionLevel.Optimal);
         }
         return archivePath;
@@ -90,13 +95,13 @@ public static class ExportWriter
                 output.AppendLine($"  Dependencies: {string.Join("; ", assembly.Dependencies)}");
             foreach (TypeRecord type in matches)
             {
-                output.AppendLine($"  {type.Kind} {type.FullName}{(type.BaseType == null ? "" : $" : {type.BaseType}")}");
+                output.AppendLine($"  {type.Visibility} {type.Kind} {type.FullName}{(type.BaseType == null ? "" : $" : {type.BaseType}")}");
                 foreach (MethodRecord method in type.Methods.Where(method =>
                     title != "Mod-specific input handlers" || ContainsAny(MethodText(method), terms)))
                 {
-                    string visibility = method.IsPublic ? "public" : "non-public";
-                    string staticText = method.IsStatic ? " static" : string.Empty;
-                    output.AppendLine($"    {visibility}{staticText} {method.ReturnType} {method.Name}({string.Join(", ", method.ParameterTypes)})");
+                    string flags = (method.IsStatic ? " static" : string.Empty)
+                        + (method.IsVirtual ? " virtual" : string.Empty);
+                    output.AppendLine($"    {method.Accessibility}{flags} {method.ReturnType} {method.Name}({string.Join(", ", method.ParameterTypes)})");
                     if (method.Attributes.Count > 0)
                         output.AppendLine($"      Attributes: {string.Join(", ", method.Attributes)}");
                 }

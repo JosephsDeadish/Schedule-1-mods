@@ -29,19 +29,7 @@ public sealed class MetadataScanner
                 continue;
             }
 
-            IEnumerable<string> files;
-            try
-            {
-                files = Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories)
-                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                warnings.Add($"Could not enumerate '{category}' ({ex.GetType().Name}).");
-                continue;
-            }
-
-            foreach (string file in files)
+            foreach (string file in EnumerateAssemblyFiles(directory, category, warnings))
             {
                 try
                 {
@@ -49,7 +37,8 @@ public sealed class MetadataScanner
                     assemblies.Add(assembly);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                    or BadImageFormatException or InvalidOperationException or ArgumentException)
+                    or BadImageFormatException or InvalidOperationException or ArgumentException
+                    or CryptographicException)
                 {
                     warnings.Add($"Skipped {Path.GetFileName(file)} in '{category}' ({ex.GetType().Name}).");
                 }
@@ -70,6 +59,45 @@ public sealed class MetadataScanner
                 .ThenBy(reference => reference.DeclaringType, StringComparer.Ordinal)
                 .ThenBy(reference => reference.Member, StringComparer.Ordinal).ToArray(),
             warnings);
+    }
+
+    private static IEnumerable<string> EnumerateAssemblyFiles(
+        string root,
+        string category,
+        List<string> warnings)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out string? directory))
+        {
+            string[] files;
+            string[] subdirectories;
+            try
+            {
+                files = Directory.GetFiles(directory, "*.dll", SearchOption.TopDirectoryOnly);
+                subdirectories = Directory.GetDirectories(directory, "*", SearchOption.TopDirectoryOnly);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warnings.Add($"Could not enumerate part of '{category}' ({ex.GetType().Name}).");
+                continue;
+            }
+
+            foreach (string file in files.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                yield return file;
+            foreach (string child in subdirectories.OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
+                        pending.Push(child);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    warnings.Add($"Could not inspect a directory in '{category}' ({ex.GetType().Name}).");
+                }
+            }
+        }
     }
 
     private static AssemblyRecord ScanFile(
@@ -110,6 +138,7 @@ public sealed class MetadataScanner
             string typeName = provider.GetTypeFromDefinition(reader, handle, 0);
             if (typeName == "<Module>")
                 continue;
+            string? baseType = type.BaseType.IsNil ? null : provider.GetEntityType(type.BaseType);
 
             var methods = new List<MethodRecord>();
             foreach (MethodDefinitionHandle methodHandle in type.GetMethods())
@@ -122,7 +151,9 @@ public sealed class MetadataScanner
                     signature.ParameterTypes,
                     GetAttributes(reader, method.GetCustomAttributes(), provider),
                     method.Attributes.HasFlag(MethodAttributes.Public),
-                    method.Attributes.HasFlag(MethodAttributes.Static)));
+                    method.Attributes.HasFlag(MethodAttributes.Static),
+                    method.Attributes.HasFlag(MethodAttributes.Virtual),
+                    GetMethodVisibility(method.Attributes)));
             }
 
             var fields = type.GetFields().Select(fieldHandle =>
@@ -132,7 +163,8 @@ public sealed class MetadataScanner
                     reader.GetString(field.Name),
                     field.DecodeSignature(provider, genericContext: null),
                     GetAttributes(reader, field.GetCustomAttributes(), provider),
-                    field.Attributes.HasFlag(FieldAttributes.Public));
+                    field.Attributes.HasFlag(FieldAttributes.Public),
+                    GetFieldVisibility(field.Attributes));
             }).ToArray();
 
             var properties = type.GetProperties().Select(propertyHandle =>
@@ -155,14 +187,19 @@ public sealed class MetadataScanner
 
             types.Add(new TypeRecord(
                 typeName,
+                provider.GetNamespaceFromDefinition(reader, handle),
                 type.Attributes.HasFlag(TypeAttributes.Interface) ? "interface"
+                    : baseType == "System.Enum" ? "enum"
+                    : baseType == "System.ValueType" ? "struct"
+                    : type.Attributes.HasFlag(TypeAttributes.Abstract) && type.Attributes.HasFlag(TypeAttributes.Sealed) ? "static class"
                     : type.Attributes.HasFlag(TypeAttributes.Abstract) ? "abstract class" : "class",
-                type.BaseType.IsNil ? null : provider.GetEntityType(type.BaseType),
+                baseType,
                 type.GetInterfaceImplementations()
                     .Select(implementation => provider.GetEntityType(
                         reader.GetInterfaceImplementation(implementation).Interface))
                     .OrderBy(name => name, StringComparer.Ordinal).ToArray(),
                 GetAttributes(reader, type.GetCustomAttributes(), provider),
+                GetTypeVisibility(type.Attributes),
                 methods.OrderBy(method => method.Name, StringComparer.Ordinal).ToArray(),
                 fields,
                 properties,
@@ -295,20 +332,61 @@ public sealed class MetadataScanner
     {
         if (string.IsNullOrWhiteSpace(gameDirectory) || !Directory.Exists(gameDirectory))
             return null;
-        string? executable = Directory.EnumerateFiles(gameDirectory, "*.exe", SearchOption.TopDirectoryOnly)
-            .FirstOrDefault(path => Path.GetFileNameWithoutExtension(path)
-                .Contains("Schedule", StringComparison.OrdinalIgnoreCase));
-        if (executable == null)
-            return null;
         try
         {
-            return System.Diagnostics.FileVersionInfo.GetVersionInfo(executable).ProductVersion;
+            string[] executables = Directory.GetFiles(gameDirectory, "*.exe", SearchOption.TopDirectoryOnly);
+            string? executable = executables.FirstOrDefault(path =>
+                Path.GetFileName(path).Equals("Schedule I.exe", StringComparison.OrdinalIgnoreCase))
+                ?? executables.OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault(path => Path.GetFileNameWithoutExtension(path)
+                        .Contains("Schedule", StringComparison.OrdinalIgnoreCase));
+            return executable == null
+                ? null
+                : System.Diagnostics.FileVersionInfo.GetVersionInfo(executable).ProductVersion;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
+    private static string GetTypeVisibility(TypeAttributes attributes)
+        => (attributes & TypeAttributes.VisibilityMask) switch
+        {
+            TypeAttributes.Public => "public",
+            TypeAttributes.NotPublic => "internal",
+            TypeAttributes.NestedPublic => "nested public",
+            TypeAttributes.NestedPrivate => "nested private",
+            TypeAttributes.NestedFamily => "nested protected",
+            TypeAttributes.NestedAssembly => "nested internal",
+            TypeAttributes.NestedFamANDAssem => "nested private protected",
+            TypeAttributes.NestedFamORAssem => "nested protected internal",
+            _ => "unknown"
+        };
+
+    private static string GetMethodVisibility(MethodAttributes attributes)
+        => (attributes & MethodAttributes.MemberAccessMask) switch
+        {
+            MethodAttributes.Public => "public",
+            MethodAttributes.Private => "private",
+            MethodAttributes.Family => "protected",
+            MethodAttributes.Assembly => "internal",
+            MethodAttributes.FamANDAssem => "private protected",
+            MethodAttributes.FamORAssem => "protected internal",
+            _ => "private scope"
+        };
+
+    private static string GetFieldVisibility(FieldAttributes attributes)
+        => (attributes & FieldAttributes.FieldAccessMask) switch
+        {
+            FieldAttributes.Public => "public",
+            FieldAttributes.Private => "private",
+            FieldAttributes.Family => "protected",
+            FieldAttributes.Assembly => "internal",
+            FieldAttributes.FamANDAssem => "private protected",
+            FieldAttributes.FamORAssem => "protected internal",
+            _ => "private scope"
+        };
 
     private sealed class SignatureNames(MetadataReader reader) : ISignatureTypeProvider<string, object?>
     {
@@ -335,6 +413,14 @@ public sealed class MetadataScanner
             return parent.IsNil
                 ? FormatType(metadataReader.GetString(type.Namespace), name)
                 : GetTypeFromDefinition(metadataReader, parent, rawTypeKind) + "+" + name;
+        }
+        public string GetNamespaceFromDefinition(MetadataReader metadataReader, TypeDefinitionHandle handle)
+        {
+            TypeDefinition type = metadataReader.GetTypeDefinition(handle);
+            if (!type.Namespace.IsNil)
+                return metadataReader.GetString(type.Namespace);
+            TypeDefinitionHandle parent = type.GetDeclaringType();
+            return parent.IsNil ? string.Empty : GetNamespaceFromDefinition(metadataReader, parent);
         }
         public string GetTypeFromReference(MetadataReader metadataReader, TypeReferenceHandle handle, byte rawTypeKind)
         {
