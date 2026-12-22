@@ -18,6 +18,8 @@ internal sealed class ControllerVirtualCursor
     private static readonly AssemblyAwareCache<Type> RectType = new(() => FindType("UnityEngine.Rect"));
     private static readonly AssemblyAwareCache<Type> ScreenType = new(() => FindType("UnityEngine.Screen"));
     private static readonly Dictionary<(Type Type, string Name, BindingFlags Flags), PropertyInfo?> Properties = new();
+    private static PropertyInfo? currentGamepadProperty;
+    private static bool currentGamepadPropertyResolved;
     private readonly ControllerInputContextRouter contexts;
     private readonly Action<string> warningLogger;
     private object? gameObject;
@@ -259,7 +261,15 @@ internal sealed class ControllerVirtualCursor
     {
         try
         {
-            object? gamepad = GamepadType.Value?.GetProperty("current", Static)?.GetValue(null);
+            Type? gamepadType = GamepadType.Value;
+            if (gamepadType == null)
+                return false;
+            if (!currentGamepadPropertyResolved)
+            {
+                currentGamepadProperty = GetProperty(gamepadType, "current", Static);
+                currentGamepadPropertyResolved = true;
+            }
+            object? gamepad = currentGamepadProperty?.GetValue(null);
             object? control = GetProperty(gamepad?.GetType(), name, Instance)?.GetValue(gamepad);
             return GetProperty(control?.GetType(), "wasPressedThisFrame", Instance)?.GetValue(control) is true;
         }
@@ -270,7 +280,15 @@ internal sealed class ControllerVirtualCursor
     {
         try
         {
-            object? gamepad = GamepadType.Value?.GetProperty("current", Static)?.GetValue(null);
+            Type? gamepadType = GamepadType.Value;
+            if (gamepadType == null)
+                return 0;
+            if (!currentGamepadPropertyResolved)
+            {
+                currentGamepadProperty = GetProperty(gamepadType, "current", Static);
+                currentGamepadPropertyResolved = true;
+            }
+            object? gamepad = currentGamepadProperty?.GetValue(null);
             object? stick = GetProperty(gamepad?.GetType(), "rightStick", Instance)?.GetValue(gamepad);
             object? vector = stick?.GetType().GetMethod("ReadValue", Type.EmptyTypes)?.Invoke(stick, null);
             if (vector == null)

@@ -118,7 +118,12 @@ internal static class OnFootBodyViewRuntimeTests
         try
         {
             OnFootBodyViewBinding initial = OnFootBodyViewRuntime.Capture()!;
+            int instanceIdCalls = player.InstanceIdCalls + avatar.InstanceIdCalls
+                + avatar.Effects.InstanceIdCalls + camera.InstanceIdCalls;
             Check(ReferenceEquals(initial, OnFootBodyViewRuntime.Capture()), "An unchanged capture should reuse its binding.");
+            Check(instanceIdCalls == player.InstanceIdCalls + avatar.InstanceIdCalls
+                    + avatar.Effects.InstanceIdCalls + camera.InstanceIdCalls,
+                "A stable local player/avatar/effects/camera snapshot must not repeat GetInstanceID reflection calls.");
             var gates = new (Action Set, Action Clear, bool Vehicle)[]
             {
                 (() => player.IsInVehicle = true, () => player.IsInVehicle = false, true),
@@ -344,7 +349,8 @@ internal static class OnFootBodyViewRuntimeTests
     internal sealed class Effects
     {
         public bool DisableHead { get; set; }
-        public int GetInstanceID() => GetHashCode();
+        public int InstanceIdCalls { get; private set; }
+        public int GetInstanceID() { InstanceIdCalls++; return GetHashCode(); }
     }
 
     private sealed class MissingMember { }
@@ -353,7 +359,8 @@ internal static class OnFootBodyViewRuntimeTests
     {
         public Effects Effects { get; set; } = new();
         public Il2CppUnityEngine.Transform Transform { get; } = new();
-        public int GetInstanceID() => GetHashCode();
+        public int InstanceIdCalls { get; private set; }
+        public int GetInstanceID() { InstanceIdCalls++; return GetHashCode(); }
     }
 
     internal sealed class TypedAvatar : Avatar
@@ -470,12 +477,13 @@ namespace ScheduleOne.PlayerScripts
         public bool IsRagdolled { get; set; }
         public bool ThirdPersonMeshesVisibleToLocalPlayer { get; private set; }
         public int MeshWrites { get; private set; }
+        public int InstanceIdCalls { get; private set; }
         public void SetThirdPersonMeshesVisibility(bool visible)
         {
             MeshWrites++;
             ThirdPersonMeshesVisibleToLocalPlayer = visible;
         }
-        public int GetInstanceID() => GetHashCode();
+        public int GetInstanceID() { InstanceIdCalls++; return GetHashCode(); }
     }
 
     internal sealed class PlayerCamera
@@ -485,7 +493,8 @@ namespace ScheduleOne.PlayerScripts
         public bool ViewingAvatar { get; set; }
         public bool FreeCamEnabled { get; set; }
         public bool transformOverriden { get; set; }
-        public int GetInstanceID() => GetHashCode();
+        public int InstanceIdCalls { get; private set; }
+        public int GetInstanceID() { InstanceIdCalls++; return GetHashCode(); }
     }
 }
 

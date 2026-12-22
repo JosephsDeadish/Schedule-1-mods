@@ -23,6 +23,7 @@ internal sealed class ExpansionLandmarkRegistry
     private readonly Dictionary<string, Landmark> landmarks = new(StringComparer.Ordinal);
     private readonly HashSet<string> warnedLandmarks = new(StringComparer.Ordinal);
     private long nextUpdate;
+    internal bool HasLandmarks => landmarks.Count != 0;
 
     internal ExpansionLandmarkRegistry(
         IExpansionLandmarkInterop interop,
@@ -441,6 +442,7 @@ public static class ExpansionMapMarkers
     }
 
     internal static void Tick() => registry?.Tick();
+    internal static bool HasLandmarks => registry?.HasLandmarks == true;
 
     internal static void Shutdown()
     {

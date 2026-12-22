@@ -100,6 +100,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
     private bool controllerPatternScanStarted;
+    private long nextMapMarkerMaintenanceAt;
 
     public override void OnInitializeMelon()
     {
@@ -190,6 +191,24 @@ public sealed class CompatibilityHelperMod : MelonMod
             {
                 OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
             }
+
+            private void ScheduleExpansionMapMarkerMaintenance()
+            {
+                if (workScheduler == null || !ExpansionMapMarkers.HasLandmarks)
+                    return;
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (now < nextMapMarkerMaintenanceAt)
+                    return;
+                if (workScheduler.Submit("gameplay-maintenance", "expansion-map-markers", currentScene,
+                    ScheduledWorkPriority.Normal, TimeSpan.FromSeconds(3), TickExpansionMapMarkers()))
+                    nextMapMarkerMaintenanceAt = now + 2 * System.Diagnostics.Stopwatch.Frequency;
+            }
+
+            private static System.Collections.Generic.IEnumerator<object?> TickExpansionMapMarkers()
+            {
+                ExpansionMapMarkers.Tick();
+                yield break;
+            }
             catch (Exception ex)
             {
                 ReportSettingsUnavailable(ex);
@@ -203,6 +222,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         workScheduler = new MainThreadWorkScheduler(
             ex => LoggerInstance.Warning($"Deferred maintenance work failed: {ex.GetType().Name}: {ex.Message}"));
+        ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         controllerRadialMenu = new ControllerRadialMenu(message => LoggerInstance.Warning(message));
         controllerVirtualCursor = new ControllerVirtualCursor(message => LoggerInstance.Warning(message));
         RegisterRadialActions();
@@ -383,6 +403,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             controllerVirtualCursor?.Tick(controllerVirtualCursorEnabled.Value,
                 controllerVirtualCursorSpeed.Value, controllerVirtualCursorDeadzone.Value,
                 controllerVirtualCursorAcceleration.Value);
+            ScheduleExpansionMapMarkerMaintenance();
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             workScheduler?.Tick(TimeSpan.FromMilliseconds(
                     Math.Clamp(schedulerBudgetMilliseconds.Value, 1, 8)),
@@ -745,6 +766,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         Cleanup("diagnostic work", () =>
         {
             workScheduler?.CancelOwner("diagnostic");
+            workScheduler?.CancelOwner("gameplay-maintenance");
             mainThreadStallWatchdog?.Dispose();
             mainThreadStallWatchdog = null;
         });

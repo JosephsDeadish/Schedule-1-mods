@@ -187,26 +187,6 @@ public sealed class ControllerActionRegistry
                 return false;
         }
 
-        internal bool IsMenuActionAvailable(string owner, string context, string action)
-        {
-            Entry? entry;
-            lock (sync)
-            {
-                if (!entries.TryGetValue(new RegistrationKey(owner, context, action), out entry)
-                    || entry.Faulted || entry.MenuLabel == null)
-                    return false;
-            }
-
-            if (entry.IsAvailable == null)
-                return true;
-            try { return entry.IsAvailable(); }
-            catch (Exception ex)
-            {
-                Fault(entry, ex);
-                return false;
-            }
-        }
-
         try
         {
             if (entry.IsAvailable != null && !entry.IsAvailable())
@@ -214,6 +194,26 @@ public sealed class ControllerActionRegistry
             entry.Invoke();
             return true;
         }
+        catch (Exception ex)
+        {
+            Fault(entry, ex);
+            return false;
+        }
+    }
+
+    internal bool IsMenuActionAvailable(string owner, string context, string action)
+    {
+        Entry? entry;
+        lock (sync)
+        {
+            if (!entries.TryGetValue(new RegistrationKey(owner, context, action), out entry)
+                || entry.Faulted || entry.MenuLabel == null)
+                return false;
+        }
+
+        if (entry.IsAvailable == null)
+            return true;
+        try { return entry.IsAvailable(); }
         catch (Exception ex)
         {
             Fault(entry, ex);

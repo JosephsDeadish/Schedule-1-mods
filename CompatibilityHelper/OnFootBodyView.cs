@@ -455,18 +455,18 @@ internal static class OnFootBodyViewRuntime
             player.GetType(), "SetThirdPersonMeshesVisibility", typeof(bool));
         MemberAccessor headDisabled = FindMember(effects.GetType(), "DisableHead", isStatic: false);
         EnsureWritableBoolean(headDisabled, "DisableHead");
-        int playerId = GetInstanceId(player);
-        int avatarId = GetInstanceId(avatar);
-        int effectsId = GetInstanceId(effects);
-        int cameraId = GetInstanceId(camera);
-
-        var ownerKey = new OwnerKey(playerId, avatarId, effectsId, cameraId);
+        RuntimeBinding? previous = null;
+        bool hasPrevious = lastBinding?.TryGetTarget(out previous) == true && previous != null;
+        bool sameReferences = hasPrevious && previous!.MatchesReferences(player, avatar, effects, camera);
+        OwnerKey ownerKey = sameReferences
+            ? previous!.Identity
+            : new OwnerKey(GetInstanceId(player), GetInstanceId(avatar),
+                GetInstanceId(effects), GetInstanceId(camera));
+        int playerId = ownerKey.PlayerId;
         bool eligible = gates.IsEligible;
         bool canAcquire = !currentVisibility && !currentHeadDisabled;
         bool vehicleStateActive = gates.VehicleStateActive;
-        RuntimeBinding? previous = null;
-        if (lastBinding?.TryGetTarget(out previous) == true
-            && previous.MatchesOwner(ownerKey, player, avatar, effects, camera))
+        if (sameReferences && previous!.MatchesOwner(ownerKey, player, avatar, effects, camera))
         {
             if (previous.Eligible == eligible && previous.CanAcquire == canAcquire
                 && previous.VehicleStateActive == vehicleStateActive)
@@ -870,7 +870,11 @@ internal static class OnFootBodyViewRuntime
 
         internal bool MatchesOwner(OwnerKey ownerKey, object player, object avatar, object effects, object camera) =>
             (OwnerKey)OwnerKey == ownerKey
-            && ReferenceEquals(this.player, player)
+            && MatchesReferences(player, avatar, effects, camera);
+
+        internal OwnerKey Identity => (OwnerKey)OwnerKey;
+        internal bool MatchesReferences(object player, object avatar, object effects, object camera) =>
+            ReferenceEquals(this.player, player)
             && ReferenceEquals(this.avatar, avatar)
             && ReferenceEquals(this.effects, effects)
             && ReferenceEquals(this.camera, camera);

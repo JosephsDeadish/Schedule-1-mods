@@ -15,6 +15,7 @@ internal static class ExpansionLandmarkMarkerTests
             "Non-finite local coordinates must be rejected.");
         Check(registry.Register("test.mod", "shop", "Test Shop", "expansion", new(1, 2, 3)),
             "Valid expansion landmarks must register.");
+        Check(registry.HasLandmarks, "Registered landmarks must signal pending maintenance work.");
 
         registry.Tick();
         Check(api.ReadyChecks == 1 && api.Conversions == 0 && api.Created.Count == 0,
@@ -47,6 +48,7 @@ internal static class ExpansionLandmarkMarkerTests
         Check(registry.UnregisterOwner("test.mod") == 2,
             "Owner cleanup must remove only that owner's registrations.");
         registry.Clear();
+        Check(!registry.HasLandmarks, "Clearing landmarks must stop scheduled maintenance.");
 
         now = 0;
         api = new FakeInterop();
