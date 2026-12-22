@@ -66,6 +66,17 @@ internal static class PhoneHomeNavigationTests
         Check(ReferenceEquals(panel.scrollRect, existingScroll),
             "A scroll link changed by another integration must not be overwritten on close.");
 
+        var uneven = new Container();
+        var unevenPanel = new Panel();
+        var origin = uneven.Add(0, 0);
+        var near = uneven.Add(10, 5);
+        uneven.Add(12, 0);
+        navigation.SetHome(new Home { uiPanel = unevenPanel, appIconContainer = uneven }, true);
+        unevenPanel.CurrentSelectedSelectable = origin.Selectable;
+        Check(navigation.TryNavigate(unevenPanel, new Point(1, 0), out bool irregularMoved)
+            && irregularMoved && ReferenceEquals(unevenPanel.CurrentSelectedSelectable, near.Selectable),
+            "A closer icon in the navigation cone must not be skipped for a farther aligned icon.");
+
         Console.WriteLine("Phone home navigation checks passed.");
 
         void Move(float x, float y, Icon expected, string message)

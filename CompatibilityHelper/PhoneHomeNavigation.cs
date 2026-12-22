@@ -98,7 +98,8 @@ internal sealed class PhoneHomeNavigation
         float sign = horizontal ? Math.Sign(x) : Math.Sign(y);
         float cx = Number(currentPosition, "x"), cy = Number(currentPosition, "y");
         object? best = null;
-        double bestScore = double.PositiveInfinity;
+        float bestForward = float.PositiveInfinity;
+        float bestLateral = float.PositiveInfinity;
         for (int i = 0; i < count; i++)
         {
             object? child = GetChild(icons, i);
@@ -114,10 +115,11 @@ internal sealed class PhoneHomeNavigation
             if (!float.IsFinite(forward) || !float.IsFinite(lateral) || forward <= 0.001f
                 || Math.Abs(lateral) > forward * 0.5f)
                 continue;
-            double score = forward + (double)lateral * lateral / forward;
-            if (score < bestScore)
+            float offset = Math.Abs(lateral);
+            if (forward < bestForward || (forward == bestForward && offset < bestLateral))
             {
-                bestScore = score;
+                bestForward = forward;
+                bestLateral = offset;
                 best = selectable;
             }
         }
