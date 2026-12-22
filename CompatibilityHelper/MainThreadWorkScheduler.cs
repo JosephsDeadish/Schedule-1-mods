@@ -24,7 +24,8 @@ internal readonly record struct WorkSchedulerSnapshot(
 internal sealed class MainThreadWorkScheduler
 {
     private readonly object sync = new();
-    private readonly List<WorkItem> queue = new();
+    private readonly List<WorkItem>[] priorityQueues =
+        Enum.GetValues<ScheduledWorkPriority>().Select(_ => new List<WorkItem>()).ToArray();
     private readonly HashSet<WorkItem> running = new();
     private readonly Dictionary<(string Owner, string Key), WorkItem> coalesced = new();
     private readonly Action<Exception> reportError;
@@ -36,6 +37,7 @@ internal sealed class MainThreadWorkScheduler
     private long completed;
     private long failed;
     private long sceneCancelled;
+    private int pendingCount;
     private double lastTickMilliseconds;
     private double maxTickMilliseconds;
 
@@ -69,7 +71,7 @@ internal sealed class MainThreadWorkScheduler
             var requestKey = (owner, key);
             if (coalesced.TryGetValue(requestKey, out WorkItem? previous))
             {
-                queue.Remove(previous);
+                RemoveQueued(previous);
                 if (!previous.IsRunning)
                     Dispose(previous.Work);
                 coalescedCount++;
@@ -77,7 +79,7 @@ internal sealed class MainThreadWorkScheduler
 
             var item = new WorkItem(owner, key, scene, priority, maximumLatency,
                 timestamp(), ++nextSequence, work, runDuringLoading);
-            queue.Add(item);
+            Enqueue(item);
             coalesced[requestKey] = item;
             submitted++;
             return true;
@@ -90,7 +92,7 @@ internal sealed class MainThreadWorkScheduler
         {
             if (!coalesced.Remove((owner, key), out WorkItem? item))
                 return false;
-            queue.Remove(item);
+            RemoveQueued(item);
             cancelled++;
             if (!item.IsRunning)
                 Dispose(item.Work);
@@ -156,7 +158,7 @@ internal sealed class MainThreadWorkScheduler
                     }
                     else
                     {
-                        queue.Add(item);
+                        Enqueue(item);
                     }
                 }
             }
@@ -186,7 +188,7 @@ internal sealed class MainThreadWorkScheduler
     {
         lock (sync)
             return new WorkSchedulerSnapshot(submitted, coalescedCount, cancelled,
-                completed, failed, sceneCancelled, queue.Count, lastTickMilliseconds,
+                completed, failed, sceneCancelled, pendingCount, lastTickMilliseconds,
                 maxTickMilliseconds);
     }
 
@@ -195,7 +197,8 @@ internal sealed class MainThreadWorkScheduler
         long now = timestamp();
         WorkItem? selected = null;
         int selectedScore = int.MaxValue;
-        foreach (WorkItem item in queue)
+        foreach (List<WorkItem> priorityQueue in priorityQueues)
+        foreach (WorkItem item in priorityQueue)
         {
             if (item.Scene != currentScene || loading && !item.RunDuringLoading)
                 continue;
@@ -218,16 +221,17 @@ internal sealed class MainThreadWorkScheduler
         }
 
         if (selected != null)
-            queue.Remove(selected);
+            RemoveQueued(selected);
         return selected;
     }
 
     private int CancelWhere(Func<WorkItem, bool> predicate, bool sceneOnly)
     {
-        WorkItem[] matches = queue.Concat(running).Where(predicate).Distinct().ToArray();
+        WorkItem[] matches = priorityQueues.SelectMany(priorityQueue => priorityQueue)
+            .Concat(running).Where(predicate).Distinct().ToArray();
         foreach (WorkItem item in matches)
         {
-            queue.Remove(item);
+            RemoveQueued(item);
             coalesced.Remove((item.Owner, item.Key));
             if (!item.IsRunning)
                 Dispose(item.Work);
@@ -239,9 +243,23 @@ internal sealed class MainThreadWorkScheduler
         return matches.Length;
     }
 
+    private void Enqueue(WorkItem item)
+    {
+        priorityQueues[(int)item.Priority].Add(item);
+        pendingCount++;
+    }
+
+    private bool RemoveQueued(WorkItem item)
+    {
+        bool removed = priorityQueues[(int)item.Priority].Remove(item);
+        if (removed)
+            pendingCount--;
+        return removed;
+    }
+
     private void RemoveCurrent(WorkItem item)
     {
-        queue.Remove(item);
+        RemoveQueued(item);
         if (coalesced.TryGetValue((item.Owner, item.Key), out WorkItem? current)
             && ReferenceEquals(current, item))
             coalesced.Remove((item.Owner, item.Key));

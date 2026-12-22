@@ -1025,6 +1025,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogPerformanceSummary()
     {
         LogOnUpdateSummary();
+        if (workScheduler?.Snapshot() is { } workSummary)
+            LoggerInstance.Msg($"Optional maintenance scheduler: submitted {workSummary.Submitted}, coalesced {workSummary.Coalesced}, completed {workSummary.Completed}, failed {workSummary.Failed}, cancelled {workSummary.Cancelled}, scene-cancelled {workSummary.SceneCancelled}, pending {workSummary.Pending}; last/max tick {workSummary.LastTickMilliseconds:F3}/{workSummary.MaxTickMilliseconds:F3} ms.");
         if (modCallbackProfiler.Enabled)
             modCallbackProfiler.LogReport(message => LoggerInstance.Msg(message));
         string? memoryReport = managedMemoryDiagnostics.Report(monitorManagedMemory.Value);
