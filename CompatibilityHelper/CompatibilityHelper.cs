@@ -305,7 +305,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         if (gameplayControllerActionsAllowed)
             ChassisControllerHazardLights.Tick(controllerChassisHazard.Value, controllerChassisHazardButton.Value,
                 message => LoggerInstance.Warning(message));
-        bool simpleCallActionTriggered = SimpleCallController.Tick(controllerSimpleCall.Value,
+        bool simpleCallActionTriggered = SimpleCallController.Tick(
+            controllerSimpleCall.Value && gameplayControllerActionsAllowed,
             controllerSimpleCallButton.Value,
             message => LoggerInstance.Warning(message));
         bool sharedSimpleCallHornButton = ControllerInputConflictPolicy.IsConsumedByPriorAction(
