@@ -28,30 +28,33 @@ internal static class PhoneUiInputContext
     internal static void SyncActionRegistryContext()
     {
         ControllerActionRegistry registry = ControllerActionRegistry.Shared;
-        if (state.IsPhoneOpen && !registryContextApplied)
+        bool applyContext = state.IsPhoneOpen || NativeUiFocusHooks.HasActiveScreen;
+        if (applyContext && !registryContextApplied)
         {
             previousRegistryContext = registry.ActiveContext;
-            phoneContextScope = ControllerInputContextRouter.Shared.Push("phone");
-            registry.SetActiveContext(ControllerInputContextRouter.Shared.ActiveContext);
             registryContextApplied = true;
         }
-        else if (!state.IsPhoneOpen && registryContextApplied)
+        if (state.IsPhoneOpen && phoneContextScope == null)
+            phoneContextScope = ControllerInputContextRouter.Shared.Push("phone");
+        else if (!state.IsPhoneOpen && phoneContextScope != null)
         {
             phoneContextScope?.Dispose();
             phoneContextScope = null;
+        }
+
+        if (applyContext)
+            registry.SetActiveContext(ControllerInputContextRouter.Shared.ActiveContext);
+        else if (registryContextApplied)
+        {
             registry.SetActiveContext(previousRegistryContext);
             previousRegistryContext = null;
             registryContextApplied = false;
-        }
-        else if (state.IsPhoneOpen && registryContextApplied
-            && registry.ActiveContext != ControllerInputContextRouter.Shared.ActiveContext)
-        {
-            registry.SetActiveContext(ControllerInputContextRouter.Shared.ActiveContext);
         }
     }
 
     internal static void Reset()
     {
+        NativeUiFocusHooks.Reset();
         state.Reset();
         SyncActionRegistryContext();
     }
@@ -59,6 +62,9 @@ internal static class PhoneUiInputContext
     internal static void Update(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
         logger = warningLogger;
+        NativeGameInputIntegration.Update(harmony, warningLogger);
+        NativeUiFocusHooks.Update(harmony, warningLogger);
+        SyncActionRegistryContext();
         TryInstallNestedScrollHook(harmony, warningLogger);
         if (installed || failed)
             return;
@@ -129,8 +135,23 @@ internal static class PhoneUiInputContext
         }
     }
 
-    private static void HomeSetOpenPostfix(bool __0) => state.SetHomeOpen(__0);
-    private static void AppsSetOpenPostfix(bool __0) => state.SetAppsOpen(__0);
+    private static void HomeSetOpenPostfix(bool __0)
+    {
+        bool wasOpen = state.IsPhoneOpen;
+        state.SetHomeOpen(__0);
+        SyncActionRegistryContext();
+        if (wasOpen != state.IsPhoneOpen)
+            NativeGameInputIntegration.ClearGameplayAxes();
+    }
+
+    private static void AppsSetOpenPostfix(bool __0)
+    {
+        bool wasOpen = state.IsPhoneOpen;
+        state.SetAppsOpen(__0);
+        SyncActionRegistryContext();
+        if (wasOpen != state.IsPhoneOpen)
+            NativeGameInputIntegration.ClearGameplayAxes();
+    }
 
     private static Type? FindType(string fullName)
     {

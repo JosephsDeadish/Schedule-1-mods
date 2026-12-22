@@ -94,23 +94,38 @@ production project.
 - [x] **Implemented, limited scope:** `PhoneHomeNavigation` remembers the
   selected home application and restores it when the home canvas reopens,
   selecting the nearest available replacement if the remembered icon vanished.
-- [x] **Implemented API, not universally runtime-integrated:** the shared
-  `ControllerUiFocusManager` provides disposable nested scopes, selection
-  restoration, default selection, scroll-state callbacks, and containment
-  predicates. Its active scopes are reset at Melon deinitialization and scene
-  changes to invalidate stale tokens; production code does not yet connect it
-  to application pages, modal dialogs, dropdowns, inventory, computers, or mod
-  configuration panels. Do not treat lifecycle cleanup or the reusable service
-  as completed focus management.
+- [x] **Implemented API:** the shared `ControllerUiFocusManager` provides
+  disposable nested scopes, selection restoration, default selection,
+  scroll-state callbacks, and containment predicates. Its active scopes are
+  reset at Melon deinitialization and scene changes to invalidate stale tokens.
+- [x] **Runtime bridge implemented, not runtime-verified:** Harmony postfixes
+  connect exported `UIScreen.SetCurrentSelectedPanel` overloads and
+  `SetToPreviousSelectedPanel()` to the existing focus manager. The bridge
+  captures/restores each `UIPanel` selection and active scroll position,
+  selects `defaultSelectable` or the first currently valid selectable when
+  needed, and calls native select/scroll APIs. Screen teardown abandons its
+  scopes without restoring into a disabled/destroyed screen. It does not
+  independently enforce modal confinement or hook every dropdown, inventory,
+  computer, customization, construction, or mod-configuration lifecycle.
 - [x] **Partial input routing:** Harmony postfixes track
   `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)`. While either
   canvas is open, S1CORE switches `ControllerActionRegistry` to the phone
   context and gates its SimpleCall and Chassis horn/hazard adapters; these
-  adapters resume when both canvases close. The `ControllerInputContextRouter`
-  is connected to that phone context, not to native game action maps.
-- [ ] **Not implemented:** context-aware suppression of base-game movement,
-  camera, combat, vehicle, construction, or arbitrary third-party mod inputs.
-  Do not disable broad Unity input queries without verified action ownership.
+  adapters resume when both canvases close.
+- [x] **Implemented, limited and runtime-unverified:** exact-signature
+  `GameInput` hooks suppress native movement/camera/vehicle axis callbacks and
+  selected jump, sprint, attack, interact, reload, crouch, vehicle, and
+  skateboard handlers outside the `gameplay` input context. Motion, camera,
+  and vehicle axes are cleared on phone/UI context transitions and whenever a
+  suppressed axis callback arrives. Shared `GetButton*` queries and dedicated
+  UI navigation, submit, scroll, and map handlers remain native. No global
+  Unity input filtering or `PlayerInput` disable is used.
+- [ ] **Not implemented:** construction, drone, arbitrary third-party mod
+  input suppression, action-map-level reconciliation, or automatic restoration
+  of prior nonzero axis values. The native integration is signature-checked
+  against available runtime types but its actual runtime behavior has not been
+  verified; controller disconnect/reconnect and exception recovery also need
+  in-game testing.
 - [ ] **Runtime-unverified:** graph reachability in the actual game UI, native
   Harmony patch compatibility, and whether vanilla focus restoration handles
   S1API/Sideload app close and nested modals.
@@ -216,6 +231,13 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
 
 ## Verification snapshot
 
+- [ ] **Latest native UI/input integration build unavailable in this
+  workspace:** the production project requires the MelonLoader 0.7.3
+  `net6/MelonLoader.dll` and `net6/0Harmony.dll` references, which are not
+  present here. The production build failed at the project's reference
+  prerequisite; no DLL is claimed for these latest changes.
+- [x] Diagnostic and API metadata test projects completed successfully in
+  this workspace.
 - [x] Production `S1CORE.dll` compiled locally against checksum-verified
   MelonLoader 0.7.3 references (no game assemblies).
 - [x] Diagnostic regression suite passed, including scroll boundary tests.
