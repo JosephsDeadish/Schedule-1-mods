@@ -1,5 +1,6 @@
 using CompatibilityHelper;
 
+RecoveryModeTests.Run();
 ExpansionLandmarkMarkerTests.Run();
 ControllerInputPatternScannerTests.Run();
 PhoneHomeNavigationTests.Run();

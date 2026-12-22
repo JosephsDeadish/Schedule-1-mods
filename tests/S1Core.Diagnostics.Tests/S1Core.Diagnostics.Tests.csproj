@@ -44,6 +44,7 @@
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
     <Compile Include="../../CompatibilityHelper/PatchSnapshotFormatting.cs" Link="PatchSnapshotFormatting.cs" />
     <Compile Include="../../CompatibilityHelper/PreferenceMigration.cs" Link="PreferenceMigration.cs" />
+    <Compile Include="../../CompatibilityHelper/RecoveryModeGate.cs" Link="RecoveryModeGate.cs" />
     <Compile Include="../../CompatibilityHelper/SettingsMenuIntegration.cs" Link="SettingsMenuIntegration.cs" />
     <Compile Include="../../CompatibilityHelper/VehicleAwakeDiagnosticFormatting.cs" Link="VehicleAwakeDiagnosticFormatting.cs" />
     <Compile Include="../../CompatibilityHelper/VehicleAwakeReferences.cs" Link="VehicleAwakeReferences.cs" />

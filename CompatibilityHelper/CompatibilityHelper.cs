@@ -18,6 +18,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private const string ModName = "S1CORE";
     private const string PreferenceCategoryName = "S1CORE";
     private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
+    private MelonPreferences_Entry<bool> stabilitySafeMode = null!;
+    private RecoveryModeGate? recoveryMode;
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
     private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
@@ -85,7 +87,6 @@ public sealed class CompatibilityHelperMod : MelonMod
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
     private bool controllerPatternScanComplete;
     private bool controllerPatternScanStarted;
-    private bool? lastControllerConnected;
 
     public override void OnInitializeMelon()
     {
@@ -99,6 +100,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
+        stabilitySafeMode = preferences.CreateEntry("StabilitySafeMode", true,
+            "Stability safe mode", "Disables optional S1CORE behavior. Restart after turning it off.");
+        recoveryMode = new RecoveryModeGate(stabilitySafeMode.Value);
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
             "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
@@ -163,7 +167,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         runtimeInitialized = true;
         modCallbackWarningLogger = message => LoggerInstance.Warning(message);
         modCallbackActivityReporter = activity => mainThreadStallWatchdog?.SetActivity(activity);
-        ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
         phoneNavigationLogger = message => LoggerInstance.Warning(message);
         phoneInputContextLogger = message => LoggerInstance.Msg(message);
@@ -177,7 +180,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             localHeldItemVisibility?.Restore();
         };
         onFootHandoffLogger = message => LoggerInstance.Warning(message);
-        TryEnableVehicleDiagnostics();
 
         try
         {
@@ -217,14 +219,19 @@ public sealed class CompatibilityHelperMod : MelonMod
             LoggerInstance.Warning($"Unity frame timing unavailable: {ex.Message}");
         }
 
-        try
+        if (recoveryMode.IsActive)
         {
-            OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
+            try
+            {
+                OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
+            }
+            catch (Exception ex)
+            {
+                ReportSettingsUnavailable(ex);
+            }
         }
-        catch (Exception ex)
-        {
-            ReportSettingsUnavailable(ex);
-        }
+        else
+            LoggerInstance.Msg("Stability safe mode is active: optional behavior and patches are disabled. Edit S1CORE.StabilitySafeMode in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
     }
 
     private static MelonPreferences_Entry<T> CreatePreference<T>(
@@ -236,6 +243,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         string description)
         where T : struct
     {
+        if (typeof(T) == typeof(bool))
+            return preferences.CreateEntry(PreferenceMigration.RecoveryBooleanIdentifier(identifier),
+                (T)(object)false, displayName, description);
         T? legacyValue = legacyPreferences.GetEntry<T>(identifier)?.Value;
         return preferences.CreateEntry(identifier,
             PreferenceMigration.GetInitialValue(legacyValue, defaultValue), displayName, description);
@@ -244,28 +254,19 @@ public sealed class CompatibilityHelperMod : MelonMod
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RegisterSettingsMenu()
     {
+        SettingsMenuIntegration.Toggle(ModName, "Stability safe mode (restart to disable)", stabilitySafeMode);
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
         SettingsMenuIntegration.Toggle(ModName, "Monitor frame spikes", monitorFrameSpikes);
         SettingsMenuIntegration.Toggle(ModName, "Profile S1CORE OnUpdate", profileOnUpdate);
-        SettingsMenuIntegration.Toggle(ModName, "Profile mod callbacks (experimental)", profileModCallbacks);
         SettingsMenuIntegration.Toggle(ModName, "Monitor managed .NET memory", monitorManagedMemory);
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
-        SettingsMenuIntegration.Toggle(ModName, "Phone home navigation repair (experimental)", controllerPhoneHomeNavigation);
         SettingsMenuIntegration.Toggle(ModName, "Allow left stick phone scrolling", controllerPhoneLeftStickScrolling);
         SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat delay (ms)", controllerPhoneDpadRepeatDelay, 100, 1500);
         SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat interval (ms)", controllerPhoneDpadRepeatInterval, 50, 1000);
-        SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", controllerInkubatorRotation);
-        SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", controllerChassisHorn);
-        SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", controllerChassisHazard);
-        SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", controllerSimpleCall);
-        SettingsMenuIntegration.Toggle(ModName, "Diagnose LandVehicle.Awake errors", diagnoseVehicleAwake);
-        SettingsMenuIntegration.Toggle(ModName, "On-foot first-person body view (experimental)", onFootFirstPersonBodyView);
-        SettingsMenuIntegration.Slider(ModName, "First-person camera height offset (cm)", firstPersonCameraVerticalOffset, -25, 25);
-        SettingsMenuIntegration.Slider(ModName, "First-person camera forward offset (cm)", firstPersonCameraForwardOffset, -25, 25);
         SettingsMenuIntegration.Toggle(ModName, "Detect main-thread stalls", detectMainThreadStalls);
         SettingsMenuIntegration.Slider(ModName, "Main-thread stall threshold (ms)", mainThreadStallThresholdMs, 250, 5000);
         SettingsMenuIntegration.Button(ModName, "Log performance summary", "Report", LogPerformanceSummary);
@@ -287,7 +288,11 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnUpdate()
     {
-        if (!runtimeInitialized)
+        if (!runtimeInitialized || recoveryMode == null)
+            return;
+        if (recoveryMode.EnterSafeModeIfRequested(stabilitySafeMode.Value))
+            EnterSafeMode();
+        if (!recoveryMode.IsActive)
             return;
 
         UpdateMainThreadStallWatchdog();
@@ -297,20 +302,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
-            modCallbackProfiler.Update(HarmonyInstance, profileModCallbacks.Value,
-                MelonBase.RegisteredMelons, profileModCallbackScope.Value,
-                modCallbackWarningLogger!, modCallbackActivityReporter!);
-            PhoneUiInputContext.SyncActionRegistryContext();
-            bool controllerConnected = ControllerCompatibility.IsControllerConnected;
-            if (lastControllerConnected != controllerConnected)
-            {
-                lastControllerConnected = controllerConnected;
-                ControllerActionRegistry.Shared.ResetInputState();
-            }
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             harmonyScan?.Tick();
             controllerPatternScan?.Tick();
-            ControllerActionRegistry.Shared.Tick();
         }
         finally
         {
@@ -322,63 +316,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void UpdateCore()
     {
-        ExpansionMapMarkers.Tick();
-        PhoneUiInputContext.Update(HarmonyInstance, phoneInputContextLogger!);
-        bool gameplayControllerActionsAllowed = !PhoneUiInputContext.IsPhoneOpen;
-        if (gameplayControllerActionsAllowed)
-            ChassisControllerHazardLights.Tick(controllerChassisHazard.Value, controllerChassisHazardButton.Value,
-                message => LoggerInstance.Warning(message));
-        bool simpleCallActionTriggered = SimpleCallController.Tick(
-            controllerSimpleCall.Value && gameplayControllerActionsAllowed,
-            controllerSimpleCallButton.Value,
-            message => LoggerInstance.Warning(message));
-        bool sharedSimpleCallHornButton = ControllerInputConflictPolicy.IsConsumedByPriorAction(
-            simpleCallActionTriggered,
-            controllerSimpleCallButton.Value,
-            controllerChassisHornButton.Value);
-        if (gameplayControllerActionsAllowed)
-            ChassisControllerHorn.Tick(controllerChassisHorn.Value, controllerChassisHornButton.Value,
-                sharedSimpleCallHornButton,
-                message => LoggerInstance.Warning(message));
-        InkubatorControllerRotation.Configure(controllerInkubatorRotation.Value);
-        if (controllerInkubatorRotation.Value)
-            InkubatorControllerRotation.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
-        mainThreadStallWatchdog?.SetActivity("S1CORE vehicle diagnostics");
-        TryEnableVehicleDiagnostics();
-        if (onFootFirstPersonBodyView.Value
-            && !OnFootBodyViewVehicleHandoff.TryInstall(
-                HarmonyInstance,
-                beforeVehicleEntry!,
-                onFootHandoffLogger!))
-            onFootFirstPersonBodyView.Value = false;
-
-        onFootBodyView?.Tick(onFootFirstPersonBodyView.Value);
-        if (onFootBodyView?.HasFailed == true && onFootFirstPersonBodyView.Value)
-            onFootFirstPersonBodyView.Value = false;
-        bool cameraOffsetActive = onFootFirstPersonBodyView.Value && onFootBodyView?.IsApplied == true;
-        mainThreadStallWatchdog?.SetActivity("S1CORE self-impact guard configuration");
-        FirstPersonSelfImpactGuard.Configure(
-            cameraOffsetActive,
-            activity => mainThreadStallWatchdog?.SetActivity(activity));
-        if (onFootFirstPersonBodyView.Value)
-        {
-            mainThreadStallWatchdog?.SetActivity("S1CORE self-impact Harmony hook installation");
-            FirstPersonSelfImpactGuard.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
-        }
-        mainThreadStallWatchdog?.SetActivity("S1CORE held-item visibility adjustment");
-        localHeldItemVisibility?.Tick(cameraOffsetActive);
-        mainThreadStallWatchdog?.SetActivity("S1CORE camera-offset configuration");
-        OnFootFirstPersonCameraOffset.Configure(
-            cameraOffsetActive,
-            firstPersonCameraVerticalOffset.Value,
-            firstPersonCameraForwardOffset.Value,
-            activity => mainThreadStallWatchdog?.SetActivity(activity));
-        if (cameraOffsetActive)
-        {
-            mainThreadStallWatchdog?.SetActivity("S1CORE camera-offset Harmony hook installation");
-            OnFootFirstPersonCameraOffset.TryInstall(HarmonyInstance, message => LoggerInstance.Warning(message));
-        }
 
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()
@@ -386,7 +324,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
-            PhoneHomeNavigationHooks.Update(HarmonyInstance, controllerPhoneHomeNavigation.Value, phoneNavigationLogger!);
             phoneScroller?.Tick(controllerPhoneScrolling.Value, deltaTime,
                 controllerPhoneLeftStickScrolling.Value,
                 controllerPhoneDpadRepeatDelay.Value,
@@ -567,6 +504,46 @@ public sealed class CompatibilityHelperMod : MelonMod
             message => LoggerInstance.Msg(message));
     }
 
+    private void EnterSafeMode()
+    {
+        void Cleanup(string operation, Action action)
+        {
+            try { action(); }
+            catch (Exception ex)
+            {
+                LoggerInstance.Warning($"Safe-mode cleanup failed for {operation} ({ex.GetType().Name}); restart the game.");
+            }
+        }
+
+        Cleanup("mod profiling", () => modCallbackProfiler.Shutdown(HarmonyInstance,
+            modCallbackWarningLogger ?? (_ => { }), modCallbackActivityReporter ?? (_ => { })));
+        Cleanup("S1CORE Harmony hooks", () => HarmonyInstance.UnpatchSelf());
+        Cleanup("focus and input contexts", () =>
+        {
+            PhoneUiInputContext.Reset();
+            ControllerUiFocusManager.Shared.Reset();
+            ControllerInputContextRouter.Shared.Reset();
+            ControllerActionRegistry.Shared.SetActiveContext(null);
+            ControllerActionRegistry.Shared.ResetInputState();
+        });
+        Cleanup("first-person state", () =>
+        {
+            FirstPersonSelfImpactGuard.Configure(false);
+            OnFootFirstPersonCameraOffset.Configure(false, 0, 0);
+            localHeldItemVisibility?.Restore();
+            onFootBodyView?.Reset();
+        });
+        Cleanup("frame-rate settings", RestoreCap);
+        Cleanup("diagnostic work", () =>
+        {
+            harmonyScan?.Cancel();
+            controllerPatternScan?.Cancel();
+            mainThreadStallWatchdog?.Dispose();
+            mainThreadStallWatchdog = null;
+        });
+        LoggerInstance.Msg("Stability safe mode activated. Restart is required to enable optional features again.");
+    }
+
     public override void OnDeinitializeMelon()
     {
         modCallbackProfiler.Shutdown(HarmonyInstance,
@@ -591,6 +568,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        if (recoveryMode?.IsActive != true || stabilitySafeMode.Value)
+            return;
         ControllerUiFocusManager.Shared.Reset();
         ControllerInputContextRouter.Shared.Reset();
         PhoneUiInputContext.Reset();
@@ -615,6 +594,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnSceneWasInitialized(int buildIndex, string sceneName)
     {
+        if (recoveryMode?.IsActive != true || stabilitySafeMode.Value)
+            return;
         if (monitorSceneInitialization?.Value != true)
         {
             pendingScenes.Clear();
@@ -915,7 +896,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void LogPerformanceSummary()
     {
         LogOnUpdateSummary();
-        if (profileModCallbacks.Value)
+        if (modCallbackProfiler.Enabled)
             modCallbackProfiler.LogReport(message => LoggerInstance.Msg(message));
         string? memoryReport = managedMemoryDiagnostics.Report(monitorManagedMemory.Value);
         if (memoryReport != null)
@@ -992,7 +973,7 @@ public sealed class CompatibilityHelperMod : MelonMod
 
             MainThreadStallRecord[] stalls = mainThreadStallWatchdog?.SnapshotRecords()
                 ?? Array.Empty<MainThreadStallRecord>();
-            string[] callbackTimings = profileModCallbacks.Value
+            string[] callbackTimings = modCallbackProfiler.Enabled
                 ? modCallbackProfiler.GetReportLines(50)
                 : new[] { "Callback profiling is disabled; no callback samples are collected." };
             var document = new
@@ -1024,7 +1005,7 @@ public sealed class CompatibilityHelperMod : MelonMod
                 },
                 performance = new
                 {
-                    modCallbackProfilingEnabled = profileModCallbacks.Value,
+                    modCallbackProfilingEnabled = modCallbackProfiler.Enabled,
                     modCallbackProfilingScope = profileModCallbackScope.Value,
                     callbackTimings,
                     recentStalls = stalls.Select(stall => new

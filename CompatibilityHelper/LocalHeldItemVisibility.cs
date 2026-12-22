@@ -16,12 +16,20 @@ internal sealed class ConditionalRendererVisibility
     {
         Restore();
         owner = newOwner;
-        foreach (var target in targets)
+        try
         {
-            if (!target.IsEnabled())
-                continue;
-            renderers.Add(target);
-            target.SetEnabled(false);
+            foreach (var target in targets)
+            {
+                if (!target.IsEnabled())
+                    continue;
+                renderers.Add(target);
+                target.SetEnabled(false);
+            }
+        }
+        catch
+        {
+            Restore();
+            throw;
         }
     }
 
@@ -105,7 +113,9 @@ internal sealed class LocalHeldItemVisibility
             if (warned)
                 return;
             warned = true;
-            warningLogger($"Duplicate local held-item visibility adjustment stopped ({ex.GetType().Name}: {ex.Message}); body-view state is unchanged.");
+            Exception cause = ex is TargetInvocationException && ex.InnerException != null
+                ? ex.GetBaseException() : ex;
+            warningLogger($"Duplicate local held-item visibility adjustment stopped ({cause.GetType().Name}: {cause.Message}); attempted renderer rollback; body-view state is unchanged.");
         }
     }
 
