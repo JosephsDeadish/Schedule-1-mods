@@ -269,9 +269,9 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
   MelonLoader 0.7.3 archive, verified its SHA-256, and built
   `CompatibilityHelper/bin/Release/net6.0/S1CORE.dll` with 0 warnings and 0
   errors.
-- [ ] **GitHub artifact pending:** the updated workflow publishes the DLL as
-  `S1CORE-production-dll`; verify the resulting Actions run and artifact after
-  this change is pushed.
+- [x] **GitHub artifact published:** Actions run [#228](https://github.com/JosephsDeadish/Schedule-1-mods/actions/runs/50978472342)
+  succeeded for commit `4ffd393dfaab47e3ee39344af371cb8ecf4072e6` and uploaded
+  the downloadable `S1CORE-production-dll` artifact.
 - [x] Diagnostic and API metadata test projects completed successfully in
   this workspace.
 - [x] Production `S1CORE.dll` compiled locally against checksum-verified
