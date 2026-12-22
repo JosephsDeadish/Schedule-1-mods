@@ -37,6 +37,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     private bool runtimeInitialized;
     private bool frameTimeWarningLogged;
     private bool frameRateWarningLogged;
+    private bool frameRateControlFailed;
+    private bool vSyncControlFailed;
     private bool controllerWarningLogged;
     private bool stallWatchdogWarningLogged;
     private bool capYieldLogged;
@@ -283,11 +285,17 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallWatchdog?.SetActivity("S1CORE frame-rate and VSync controls");
         try
         {
-            frameRateCap?.Update(capIsEnabled, targetFrameRate);
+            if (!frameRateControlFailed)
+                frameRateCap?.Update(capIsEnabled, targetFrameRate);
         }
         catch (Exception ex)
         {
-            frameRateCap = null;
+            frameRateControlFailed = true;
+            try { frameRateCap?.Restore(); }
+            catch (Exception restoreException)
+            {
+                LoggerInstance.Warning($"Could not restore Unity frame-rate target after an error: {restoreException.Message}");
+            }
             if (!frameRateWarningLogged)
             {
                 frameRateWarningLogged = true;
@@ -296,16 +304,18 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         try
         {
-            vSyncOverride?.Update(capIsEnabled && frameRateCap?.IsApplied == true && disableVSyncForCap.Value);
+            if (!vSyncControlFailed)
+                vSyncOverride?.Update(!frameRateControlFailed && capIsEnabled
+                    && frameRateCap?.IsApplied == true && disableVSyncForCap.Value);
         }
         catch (Exception ex)
         {
+            vSyncControlFailed = true;
             try { vSyncOverride?.Restore(); }
             catch (Exception restoreException)
             {
                 LoggerInstance.Warning($"Could not restore Unity VSync after an error: {restoreException.Message}");
             }
-            vSyncOverride = null;
             LoggerInstance.Warning($"VSync override disabled after a Unity settings error: {ex.GetType().Name}: {ex.Message}");
         }
         bool capYielded = frameRateCap?.YieldedToExternalChange == true;
@@ -318,7 +328,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             LoggerInstance.Warning("VSync override yielded because another component changed Unity's VSync setting. Toggle the override to take control again.");
         vSyncYieldLogged = vSyncYielded;
 
-        if (frameRateCap != null
+        if (frameRateCap != null && !frameRateControlFailed
             && (lastLoggedCapEnabled != capIsEnabled
                 || capIsEnabled && lastLoggedFrameRate != targetFrameRate))
         {

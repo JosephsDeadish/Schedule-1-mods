@@ -100,6 +100,36 @@ cap.Update(true, 120);
 Check(targetFrameRate == 120, "Disabling and re-enabling the cap must allow it to acquire control.");
 cap.Update(false, 120);
 Check(targetFrameRate == 90, "Restoring the reacquired cap must preserve the prior external value.");
+
+int failureFrameRate = 60;
+bool failCapWrite = true;
+var failingCap = new FrameRateCapController(() => failureFrameRate, value =>
+{
+    failureFrameRate = value;
+    if (failCapWrite)
+    {
+        failCapWrite = false;
+        throw new InvalidOperationException("simulated failure after write");
+    }
+});
+try
+{
+    failingCap.Update(true, 120);
+    throw new InvalidOperationException("Expected a failed frame-rate write.");
+}
+catch (InvalidOperationException ex) when (ex.Message == "simulated failure after write") { }
+Check(failureFrameRate == 120 && failingCap.IsApplied,
+    "A failed write may have changed the setting and must retain restoration state.");
+failingCap.Restore();
+Check(failureFrameRate == 60 && !failingCap.IsApplied,
+    "A frame-rate write that throws after applying must remain restorable.");
+
+failCapWrite = true;
+try { failingCap.Update(true, 120); }
+catch (InvalidOperationException ex) when (ex.Message == "simulated failure after write") { }
+failureFrameRate = 90;
+failingCap.Restore();
+Check(failureFrameRate == 90, "Rollback after a failed write must preserve a subsequent external change.");
 Console.WriteLine("FPS cap checks passed.");
 
 int vSyncCount = 2;
@@ -126,6 +156,26 @@ Check(vSyncCount == 1, "Restoring VSync must not overwrite an external setting."
 vSync.Update(true);
 vSync.Restore();
 Check(vSyncCount == 1, "Shutting down while overriding VSync must restore the previous count.");
+
+int failedVSyncCount = 2;
+bool failVSyncWrite = true;
+var failingVSync = new VSyncOverride(() => failedVSyncCount, value =>
+{
+    failedVSyncCount = value;
+    if (failVSyncWrite)
+    {
+        failVSyncWrite = false;
+        throw new InvalidOperationException("simulated VSync failure after write");
+    }
+});
+try
+{
+    failingVSync.Update(true);
+    throw new InvalidOperationException("Expected a failed VSync write.");
+}
+catch (InvalidOperationException ex) when (ex.Message == "simulated VSync failure after write") { }
+failingVSync.Restore();
+Check(failedVSyncCount == 2, "A VSync write that throws after applying must remain restorable.");
 Console.WriteLine("VSync override checks passed.");
 
 string patchDescription = PatchSnapshotFormatting.Format("transpiler", "mod.id", typeof(string).GetMethod(nameof(string.ToString), Type.EmptyTypes), 400, 2, new[] { "other.mod" }, Array.Empty<string>());
