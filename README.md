@@ -98,6 +98,11 @@ adapters currently provided are `RecoveryChassisHornController`,
 `RecoveryChassisHazardLightsController`, and `RecoverySimpleCallController`.
 These adapters also require phone/UI context tracking; they fail closed if the
 lifecycle hooks cannot be installed.
+The existing radial menu also exposes a `RecoveryBackpackController` action
+for Backpack 1.10.2.0 only, after validating its public API. It invokes the
+mod's `Open()`/`Close()` methods and leaves Backpack's configured keyboard
+toggle unchanged. It is independently opt-in and does not provide a direct
+gameplay binding.
 Their default Gamepad controls are respectively `buttonNorth`, `buttonWest`,
 and `buttonSouth`, configurable with `RecoveryChassisHornButton`,
 `RecoveryChassisHazardLightsButton`, and `RecoverySimpleCallButton`. The
@@ -118,6 +123,11 @@ safe mode is entered.
 | `RecoveryChassisHornController` | `false` | Chassis horn action, gated to gameplay and valid local-driver state. |
 | `RecoveryChassisHazardLightsController` | `false` | Chassis hazard indicator action, gated to gameplay and valid local-driver state. |
 | `RecoverySimpleCallController` | `false` | SimpleCall dealer-call action when its public API is present and validated. |
+| `RecoveryBackpackController` | `false` | Radial-menu Backpack toggle for the verified 1.10.2.0 API. |
+| `RecoveryControllerRadialMenu` | `false` | Opens the shared controller action radial menu; requires native input/context tracking. |
+| `ControllerRadialMenuButton` | `buttonNorth` | Gamepad control property name that opens the radial menu; F4 also opens it. |
+| `RecoveryControllerVirtualCursor` | `false` | Enables the software virtual mouse in supported non-gameplay UI contexts. |
+| `RecoveryInkubatorControllerRotation` | `false` | Adds Inkubator preview rotation actions to the shared radial menu. |
 | `RecoveryControllerActionRegistry` | `false` | Polls callbacks registered with the shared controller action registry. |
 | `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
 | `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |

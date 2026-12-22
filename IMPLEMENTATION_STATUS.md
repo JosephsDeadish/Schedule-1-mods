@@ -15,6 +15,7 @@ constitute in-game validation.
 | Chassis horn | Implemented, opt-in adapter | `ChassisControllerHorn.Tick`; `RecoveryChassisHornController`, configurable `RecoveryChassisHornButton` | Public API checked against bundled Chassis 1.15.2 metadata; other versions and in-game operation unverified |
 | Chassis hazard indicators | Implemented, opt-in adapter | `ChassisControllerHazardLights.Tick`; `RecoveryChassisHazardLightsController`, configurable `RecoveryChassisHazardLightsButton` | Public API checked against bundled Chassis 1.15.2 metadata; other versions and in-game operation unverified |
 | SimpleCall | Implemented, opt-in adapter | `SimpleCallController.Tick`; `RecoverySimpleCallController`, configurable `RecoverySimpleCallButton` | Public method signature is validated at runtime; compatible mod version not established |
+| Backpack radial action | Implemented, opt-in adapter | `BackpackController.TryToggle`, exposed by the existing radial action registry; `RecoveryBackpackController` | Public `Backpack.PlayerBackpack` API checked against the public 1.10.2.0 source and bundled assembly metadata; other versions and in-game operation unverified |
 | Native GameInput routing | Experimental, runtime-connected | `NativeGameInputIntegration.Update`; `RecoveryNativeGameInput` | Routing policy tests cover recognized/unknown contexts and transition clears; real input pass-through not validated in game |
 | Native UI focus | Experimental, runtime-connected | `NativeUiFocusHooks.Update`; `RecoveryNativeUiInput` | Focus helper tests; real UIScreen lifecycle not validated |
 | Phone home navigation | Experimental, runtime-connected | `PhoneHomeNavigationHooks.Update`; `RecoveryPhoneNavigation` | Synthetic UIPanel and dynamic icon tests; exact live IL2CPP type behavior not validated |
@@ -49,6 +50,30 @@ Schedule I 0.4.7f12 runtime verification.
   recovery key names, renderer rollback, and existing focus/input/ownership
   policies; they do not prove IL2CPP/Harmony behavior, real input pass-through,
   phone integration, renderer ownership, multiplayer or gameplay stability.
+
+### Source/API review for this milestone
+
+- Backpack 1.10.2.0: public `Backpack.PlayerBackpack.Instance`,
+  `IsUnlocked`, `IsOpen`, `Open()`, and `Close()` were checked against
+  `D-Kay6/ScheduleOne-Backpack` at
+  `e7bc65f326b96a46bd45c8afbba003ccdf0baafb` (`ScheduleOne-Backpack/PlayerBackpack.cs`)
+  and the bundled metadata. The adapter only invokes these public handlers,
+  keeps the mod's keyboard toggle intact, is off by default, and fails closed
+  for unknown assembly versions or signatures.
+- VNitro 0.4.2 source confirms `VNitroLiteMod.OnUpdate` polls Left Shift and
+  `FixedUpdate_Postfix` applies the boost, but does not expose a safe public
+  boost handler for S1CORE to invoke. No adapter was added.
+- MoreGuns source confirms the patched ranged-weapon input path reads native
+  primary/secondary input and fires or cocks via reflection. Replacing that
+  behavior without a narrow verified input interception risks bypassing its
+  wind-up/cooldown rules; no adapter was added.
+- ThorHammer source confirms its stateful `HammerEquippable.Update` owns
+  primary, secondary, jump, and configurable lightning-key handling. There is
+  no verified public action API; no adapter was added.
+- No gameplay maintenance consumer was added to the cooperative scheduler.
+  The existing scheduler remains in use for bounded map-marker maintenance;
+  broader mod performance changes require implementation-source evidence and
+  reproducible runtime profiling.
 
 This checklist is a handoff, not a completion claim. “Implemented” means code
 exists; it does not mean the feature has been verified in Schedule I. Current

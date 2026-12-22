@@ -7,6 +7,8 @@ PhoneHomeNavigationTests.Run();
 PhoneUiOpenStateTests.Run();
 ControllerUiFocusManagerTests.Run();
 ControllerInputContextRouterTests.Run();
+ControllerVirtualCursorTests.Run();
+BackpackControllerTests.Run();
 NestedScrollToSelectionTests.Run();
 Check(InkubatorRotationMath.DeltaDegrees(true, false, 0.1f) == -9f,
     "Inkubator's left shoulder must rotate the preview left at 90 degrees per second.");

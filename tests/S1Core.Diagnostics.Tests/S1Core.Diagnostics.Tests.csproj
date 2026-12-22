@@ -20,6 +20,8 @@
     <Compile Include="../../CompatibilityHelper/FrameRateCapController.cs" Link="FrameRateCapController.cs" />
     <Compile Include="../../CompatibilityHelper/VSyncOverride.cs" Link="VSyncOverride.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerVirtualCursor.cs" Link="ControllerVirtualCursor.cs" />
+    <Compile Include="../../CompatibilityHelper/BackpackControllerPolicy.cs" Link="BackpackControllerPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerActionRuntime.cs" Link="ControllerActionRuntime.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerRadialMenu.cs" Link="ControllerRadialMenu.cs" />

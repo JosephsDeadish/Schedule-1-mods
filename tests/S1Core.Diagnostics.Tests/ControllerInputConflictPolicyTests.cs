@@ -4,6 +4,11 @@ internal static class ControllerInputConflictPolicyTests
 {
     internal static void Run()
     {
+        Check(ControllerInputConflictPolicy.ShouldRunGameplayActions(false, "gameplay"),
+            "Gameplay controller actions must run in gameplay when the radial menu is closed.");
+        Check(!ControllerInputConflictPolicy.ShouldRunGameplayActions(true, "gameplay")
+              && !ControllerInputConflictPolicy.ShouldRunGameplayActions(false, "menu"),
+            "Opening the radial menu must suppress gameplay controller actions for that frame.");
         Check(ControllerInputConflictPolicy.IsConsumedByPriorAction(true, "buttonWest", "buttonWest"),
             "A successful earlier action must consume the same configured control.");
         Check(!ControllerInputConflictPolicy.IsConsumedByPriorAction(true, "buttonWest", "leftShoulder")

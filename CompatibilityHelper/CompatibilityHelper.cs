@@ -31,6 +31,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> chassisHornEnabled = null!;
     private MelonPreferences_Entry<bool> chassisHazardLightsEnabled = null!;
     private MelonPreferences_Entry<bool> simpleCallEnabled = null!;
+    private MelonPreferences_Entry<bool> backpackControllerEnabled = null!;
     private MelonPreferences_Entry<bool> controllerActionRegistryEnabled = null!;
     private MelonPreferences_Entry<bool> controllerRadialMenuEnabled = null!;
     private MelonPreferences_Entry<string> controllerRadialMenuButton = null!;
@@ -124,6 +125,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Chassis controller hazard lights", "Adds a gamepad action to toggle the Chassis hazard indicators.");
         simpleCallEnabled = CreatePreference(preferences, legacyPreferences, "SimpleCallController", false,
             "SimpleCall controller action", "Adds a gamepad action for the verified SimpleCall dealer-call API when available.");
+        backpackControllerEnabled = CreatePreference(preferences, legacyPreferences, "BackpackController", false,
+            "Backpack controller action", "Adds a radial-menu action for Backpack 1.10.2.0 when its verified public API is available.");
         controllerActionRegistryEnabled = CreatePreference(preferences, legacyPreferences,
             "ControllerActionRegistry", false,
             "Enable shared controller actions", "Polls third-party actions registered with ControllerActionRegistry in the active context.");
@@ -297,6 +300,11 @@ public sealed class CompatibilityHelperMod : MelonMod
             label: "Call dealer", category: "Utility", glyph: "CALL",
             isAvailable: () => simpleCallEnabled.Value && SimpleCallController.IsAvailable()));
         radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "Backpack toggle", static () => false,
+            () => BackpackController.TryToggle(warn),
+            label: "Toggle backpack", category: "Utility", glyph: "BAG",
+            isAvailable: () => backpackControllerEnabled.Value && BackpackController.IsAvailable(warn)));
+        radialActionRegistrations.Add(registry.Register(
             "S1CORE", "gameplay", "Inkubator rotate left", static () => false,
             () => InkubatorControllerRotation.TryRotate(-15f),
             label: "Rotate left", category: "Inkubator", glyph: "L",
@@ -346,6 +354,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", chassisHornEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", chassisHazardLightsEnabled);
         SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", simpleCallEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Backpack controller action", backpackControllerEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Controller radial action menu", controllerRadialMenuEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Controller virtual cursor", controllerVirtualCursorEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", inkubatorControllerEnabled);
@@ -397,9 +406,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
-            controllerRadialMenu?.Tick(controllerRadialMenuEnabled.Value,
-                actionContextAvailableThisUpdate, controllerRadialMenuButton.Value,
-                controllerRadialMenuDeadzone.Value);
             controllerVirtualCursor?.Tick(controllerVirtualCursorEnabled.Value,
                 controllerVirtualCursorSpeed.Value, controllerVirtualCursorDeadzone.Value,
                 controllerVirtualCursorAcceleration.Value);
@@ -512,13 +518,17 @@ public sealed class CompatibilityHelperMod : MelonMod
             PhoneUiInputContext.DisableContextTracking();
         }
         actionContextAvailableThisUpdate = actionContextAvailable;
+        controllerRadialMenu?.Tick(controllerRadialMenuEnabled.Value,
+            actionContextAvailable, controllerRadialMenuButton.Value,
+            controllerRadialMenuDeadzone.Value);
         controllerActionRuntime.Tick(
             (controllerActionRegistryEnabled.Value || controllerRadialMenuEnabled.Value)
             && actionContextAvailable);
         if (actionContextAvailable
             && (chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value)
-            && string.Equals(ControllerInputContextRouter.Shared.ActiveContext,
-                "gameplay", StringComparison.OrdinalIgnoreCase)
+            && ControllerInputConflictPolicy.ShouldRunGameplayActions(
+                controllerRadialMenu?.IsOpen == true,
+                ControllerInputContextRouter.Shared.ActiveContext)
             && !IsGameInputTyping())
         {
             ChassisControllerHorn.Tick(chassisHornEnabled.Value, chassisHornButton.Value,
@@ -734,6 +744,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         chassisHornEnabled.Value = false;
         chassisHazardLightsEnabled.Value = false;
         simpleCallEnabled.Value = false;
+        backpackControllerEnabled.Value = false;
         controllerActionRegistryEnabled.Value = false;
         void Cleanup(string operation, Action action)
         {
