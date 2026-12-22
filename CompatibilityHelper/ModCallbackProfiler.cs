@@ -19,8 +19,8 @@ internal sealed class ModCallbackProfiler
         typeof(ModCallbackProfiler).GetMethod(nameof(Prefix), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly MethodInfo FinalizerMethod =
         typeof(ModCallbackProfiler).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)!;
-    private static readonly Dictionary<MethodBase, Dictionary<MelonBase, int>> CallbackIndices = new();
-    private static readonly ConcurrentDictionary<MethodBase, int> HarmonyCallbackIndices = new();
+    private static readonly ConcurrentDictionary<MethodBase, ConcurrentDictionary<MelonBase, CallbackStatistics>> CallbackIndices = new();
+    private static readonly ConcurrentDictionary<MethodBase, CallbackStatistics> HarmonyCallbackIndices = new();
     private static readonly List<CallbackStatistics> Statistics = new();
     private static readonly List<MethodBase> PatchedMethods = new();
     [ThreadStatic] private static CallbackFrame[]? callbackStack;
@@ -228,7 +228,7 @@ internal sealed class ModCallbackProfiler
     internal string[] GetReportLines(int maximumEntries = 20)
     {
         CallbackStatistics[] snapshot;
-        lock (Statistics)
+        lock (CallbackIndices)
             snapshot = Statistics.ToArray();
         CallbackStatistics[] ordered = snapshot
             .OrderByDescending(entry => Interlocked.Read(ref entry.TotalInclusiveTicks))
@@ -276,7 +276,7 @@ internal sealed class ModCallbackProfiler
     {
         lock (CallbackIndices)
         {
-            if (CallbackIndices.TryGetValue(callback, out Dictionary<MelonBase, int>? instances)
+            if (CallbackIndices.TryGetValue(callback, out ConcurrentDictionary<MelonBase, CallbackStatistics>? instances)
                 && instances.ContainsKey(melon))
                 return;
             if (Statistics.Count >= MaximumCallbacks)
@@ -304,11 +304,10 @@ internal sealed class ModCallbackProfiler
 
             string label = $"{owner}.{callback.Name}";
             var entry = new CallbackStatistics(label);
-            int index = Statistics.Count;
             Statistics.Add(entry);
-            if (instances == null)
-                CallbackIndices.Add(callback, instances = new Dictionary<MelonBase, int>());
-            instances.Add(melon, index);
+            instances ??= CallbackIndices.GetOrAdd(callback,
+                static _ => new ConcurrentDictionary<MelonBase, CallbackStatistics>());
+            instances.TryAdd(melon, entry);
             try
             {
                 if (!PatchedMethods.Contains(callback))
@@ -321,9 +320,9 @@ internal sealed class ModCallbackProfiler
             }
             catch (Exception ex)
             {
-                instances.Remove(melon);
-                if (instances.Count == 0)
-                    CallbackIndices.Remove(callback);
+                instances.TryRemove(melon, out _);
+                if (instances.IsEmpty)
+                    CallbackIndices.TryRemove(callback, out _);
                 Statistics.RemoveAt(Statistics.Count - 1);
                 warningLogger($"Callback profiler could not instrument {label} ({ex.GetType().Name}); the callback remains unchanged.");
             }
@@ -336,17 +335,17 @@ internal sealed class ModCallbackProfiler
         string owner,
         Action<string> warningLogger)
     {
-        if (HarmonyCallbackIndices.TryGetValue(callback, out int existingIndex))
+        if (HarmonyCallbackIndices.TryGetValue(callback, out CallbackStatistics? existing))
         {
-            Statistics[existingIndex].AddOwner(owner);
+            existing.AddOwner(owner);
             return;
         }
 
         lock (CallbackIndices)
         {
-            if (HarmonyCallbackIndices.TryGetValue(callback, out existingIndex))
+            if (HarmonyCallbackIndices.TryGetValue(callback, out existing))
             {
-                Statistics[existingIndex].AddOwner(owner);
+                existing.AddOwner(owner);
                 return;
             }
             if (Statistics.Count >= MaximumCallbacks)
@@ -362,7 +361,6 @@ internal sealed class ModCallbackProfiler
             string label = $"Harmony callback: {callback.DeclaringType?.FullName}.{callback.Name}";
             var entry = new CallbackStatistics(label);
             entry.AddOwner(owner);
-            int index = Statistics.Count;
             Statistics.Add(entry);
             try
             {
@@ -370,7 +368,7 @@ internal sealed class ModCallbackProfiler
                     prefix: new HarmonyMethod(PrefixMethod),
                     finalizer: new HarmonyMethod(FinalizerMethod));
                 PatchedMethods.Add(callback);
-                HarmonyCallbackIndices.TryAdd(callback, index);
+                HarmonyCallbackIndices.TryAdd(callback, entry);
             }
             catch (Exception ex)
             {
@@ -385,13 +383,14 @@ internal sealed class ModCallbackProfiler
         __state = default;
         try
         {
-            int index;
+            CallbackStatistics? statistics;
             if (__instance is MelonBase melon
-                && CallbackIndices.TryGetValue(__originalMethod, out Dictionary<MelonBase, int>? instances)
-                && instances.TryGetValue(melon, out index))
+                && CallbackIndices.TryGetValue(__originalMethod,
+                    out ConcurrentDictionary<MelonBase, CallbackStatistics>? instances)
+                && instances.TryGetValue(melon, out statistics))
             {
             }
-            else if (!HarmonyCallbackIndices.TryGetValue(__originalMethod, out index))
+            else if (!HarmonyCallbackIndices.TryGetValue(__originalMethod, out statistics))
                 return;
 
             CallbackFrame[] stack = callbackStack ?? (callbackStack = new CallbackFrame[MaximumNesting]);
@@ -401,12 +400,12 @@ internal sealed class ModCallbackProfiler
 
             long startedAt = Stopwatch.GetTimestamp();
             long allocatedAt = GC.GetAllocatedBytesForCurrentThread();
-            stack[depth] = new CallbackFrame(index, startedAt, allocatedAt);
+            stack[depth] = new CallbackFrame(statistics, startedAt, allocatedAt);
             callbackDepth = depth + 1;
-            __state = new CallbackInvocation(index, depth, startedAt, allocatedAt);
+            __state = new CallbackInvocation(statistics, depth, startedAt, allocatedAt);
             ModCallbackProfiler? profiler = Volatile.Read(ref activeProfiler);
             if (profiler != null && Environment.CurrentManagedThreadId == profiler.mainThreadId)
-                profiler.ReportActivity(Statistics[index].Activity);
+                profiler.ReportActivity(statistics.Activity);
         }
         catch
         {
@@ -428,13 +427,13 @@ internal sealed class ModCallbackProfiler
             CallbackFrame[]? stack = callbackStack;
             int depth = callbackDepth;
             if (stack == null || depth != __state.Depth + 1
-                || stack[__state.Depth].StatisticsIndex != __state.StatisticsIndex)
+                || !ReferenceEquals(stack[__state.Depth].Statistics, __state.Statistics))
                 return __exception;
 
             long exclusiveTicks = Math.Max(0, elapsedTicks - stack[__state.Depth].ChildTicks);
             long exclusiveAllocatedBytes = Math.Max(0,
                 allocatedBytes - stack[__state.Depth].ChildAllocatedBytes);
-            Record(Statistics[__state.StatisticsIndex], elapsedTicks, exclusiveTicks,
+            Record(__state.Statistics, elapsedTicks, exclusiveTicks,
                 allocatedBytes, exclusiveAllocatedBytes);
             callbackDepth = __state.Depth;
             if (__state.Depth > 0)
@@ -445,7 +444,7 @@ internal sealed class ModCallbackProfiler
             var profiler = Volatile.Read(ref activeProfiler);
             if (profiler != null && Environment.CurrentManagedThreadId == profiler.mainThreadId)
                 profiler.ReportActivity(__state.Depth > 0
-                    ? Statistics[stack[__state.Depth - 1].StatisticsIndex].Activity
+                    ? stack[__state.Depth - 1].Statistics.Activity
                     : "outside mod callback");
         }
         catch { }
@@ -500,10 +499,12 @@ internal sealed class ModCallbackProfiler
             }
         }
         PatchedMethods.Clear();
-        CallbackIndices.Clear();
-        HarmonyCallbackIndices.Clear();
-        lock (Statistics)
+        lock (CallbackIndices)
+        {
+            CallbackIndices.Clear();
+            HarmonyCallbackIndices.Clear();
             Statistics.Clear();
+        }
         limitWarningLogged = false;
         targetScanLimitWarningLogged = false;
     }
@@ -555,15 +556,15 @@ internal sealed class ModCallbackProfiler
 
     private struct CallbackFrame
     {
-        internal CallbackFrame(int statisticsIndex, long startedAt, long allocatedAtStart)
+        internal CallbackFrame(CallbackStatistics statistics, long startedAt, long allocatedAtStart)
         {
-            StatisticsIndex = statisticsIndex;
+            Statistics = statistics;
             StartedAt = startedAt;
             AllocatedAtStart = allocatedAtStart;
             ChildTicks = 0;
             ChildAllocatedBytes = 0;
         }
-        internal int StatisticsIndex;
+        internal CallbackStatistics Statistics;
         internal long StartedAt;
         internal long AllocatedAtStart;
         internal long ChildTicks;
@@ -572,17 +573,17 @@ internal sealed class ModCallbackProfiler
 
     private readonly struct CallbackInvocation
     {
-        internal CallbackInvocation(int statisticsIndex, int depth, long startedAt, long allocatedAtStart)
+        internal CallbackInvocation(CallbackStatistics statistics, int depth, long startedAt, long allocatedAtStart)
         {
-            StatisticsIndex = statisticsIndex;
+            Statistics = statistics;
             Depth = depth;
             StartedAt = startedAt;
             AllocatedAtStart = allocatedAtStart;
         }
-        internal int StatisticsIndex { get; }
+        internal CallbackStatistics Statistics { get; }
         internal int Depth { get; }
         internal long StartedAt { get; }
         internal long AllocatedAtStart { get; }
-        internal bool IsValid => StartedAt != 0;
+        internal bool IsValid => StartedAt != 0 && Statistics != null;
     }
 }
