@@ -12,6 +12,16 @@ internal static class Program
                 PrintUsage();
                 return 0;
             }
+            if (parsed.TryGetValue("validate", out string? metadataPath))
+            {
+                IReadOnlyList<string> errors = MetadataValidator.ValidateFile(metadataPath);
+                foreach (string error in errors)
+                    Console.Error.WriteLine(error);
+                if (errors.Count != 0)
+                    return 1;
+                Console.WriteLine("Metadata export structure and assembly hashes are valid.");
+                return 0;
+            }
 
             bool interactive = parsed.ContainsKey("interactive")
                 || (args.Length == 0 && !Console.IsInputRedirected);
@@ -129,7 +139,7 @@ internal static class Program
             if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new ArgumentException($"Expected a value after {arg}.");
             string name = arg[2..];
-            if (name is not ("game-dir" or "assemblies" or "net6" or "mods" or "plugins" or "userlibs" or "output"))
+            if (name is not ("game-dir" or "assemblies" or "net6" or "mods" or "plugins" or "userlibs" or "output" or "validate"))
                 throw new ArgumentException($"Unknown option: {arg}");
             parsed[name] = args[++i];
         }
@@ -153,6 +163,7 @@ internal static class Program
               --plugins PATH    Plugins
               --userlibs PATH   UserLibs
               --output PATH     Output directory (default: ./ApiMetadataExport)
+              --validate PATH   Validate api-metadata.json or ApiMetadataExport.zip
               --interactive     Prompt for missing directories
 
             The output directory contains api-metadata.json, topic reports, and

@@ -10,6 +10,7 @@ public static class ExportWriter
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -31,6 +32,7 @@ public static class ExportWriter
 
     public static string Write(ExportDocument document, string outputDirectory)
     {
+        MetadataValidator.ThrowIfInvalid(document);
         Directory.CreateDirectory(outputDirectory);
         string jsonPath = Path.Combine(outputDirectory, "api-metadata.json");
         File.WriteAllText(jsonPath, JsonSerializer.Serialize(document, JsonOptions), new UTF8Encoding(false));

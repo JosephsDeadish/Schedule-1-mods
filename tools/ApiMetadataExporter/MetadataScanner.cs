@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using System.Collections.Immutable;
 
 namespace S1Core.ApiMetadataExporter;
 
@@ -179,6 +180,22 @@ public sealed class MetadataScanner
                 reader.GetString(definition.Name), declaringType, reader.GetString(member.Name), signature));
         }
 
+        foreach (TypeDefinitionHandle typeHandle in reader.TypeDefinitions)
+        {
+            TypeDefinition type = reader.GetTypeDefinition(typeHandle);
+            string declaringType = provider.GetTypeFromDefinition(reader, typeHandle, 0);
+            if (!IsRelevant(declaringType))
+                continue;
+            foreach (MethodDefinitionHandle methodHandle in type.GetMethods())
+            {
+                MethodDefinition method = reader.GetMethodDefinition(methodHandle);
+                MethodSignature<string> signature = method.DecodeSignature(provider, genericContext: null);
+                relevantReferences.Add(new ReferenceRecord(
+                    reader.GetString(definition.Name), declaringType, reader.GetString(method.Name),
+                    $"{signature.ReturnType}({string.Join(", ", signature.ParameterTypes)})"));
+            }
+        }
+
         foreach (TypeReferenceHandle handle in reader.TypeReferences)
         {
             string referencedType = provider.GetTypeFromReference(reader, handle, 0);
@@ -204,7 +221,7 @@ public sealed class MetadataScanner
                 MethodSignature<string> method = member.DecodeMethodSignature(provider, genericContext: null);
                 return $"{method.ReturnType}({string.Join(", ", method.ParameterTypes)})";
             }
-            return member.DecodeFieldSignature(provider);
+            return member.DecodeFieldSignature(provider, genericContext: null);
         }
         catch (BadImageFormatException)
         {
@@ -216,10 +233,60 @@ public sealed class MetadataScanner
         MetadataReader reader,
         CustomAttributeHandleCollection handles,
         SignatureNames provider)
-        => handles.Select(handle => provider.GetAttributeTypeName(reader.GetCustomAttribute(handle).Constructor))
+        => handles.Select(handle =>
+            {
+                CustomAttribute attribute = reader.GetCustomAttribute(handle);
+                string name = provider.GetAttributeTypeName(attribute.Constructor);
+                return name.Contains("HarmonyPatch", StringComparison.Ordinal)
+                    ? name + FormatHarmonyArguments(reader, attribute, provider)
+                    : name;
+            })
             .Where(name => name.Length > 0)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+
+    private static string FormatHarmonyArguments(
+        MetadataReader reader,
+        CustomAttribute attribute,
+        SignatureNames provider)
+    {
+        try
+        {
+            MethodSignature<string> signature = attribute.Constructor.Kind switch
+            {
+                HandleKind.MethodDefinition => reader.GetMethodDefinition(
+                    (MethodDefinitionHandle)attribute.Constructor).DecodeSignature(provider, genericContext: null),
+                HandleKind.MemberReference => reader.GetMemberReference(
+                    (MemberReferenceHandle)attribute.Constructor).DecodeMethodSignature(provider, genericContext: null),
+                _ => default
+            };
+            if (signature.ParameterTypes.IsDefaultOrEmpty)
+                return string.Empty;
+            BlobReader blob = reader.GetBlobReader(attribute.Value);
+            if (blob.ReadUInt16() != 1)
+                return string.Empty;
+            var arguments = new List<string>();
+            foreach (string type in signature.ParameterTypes)
+            {
+                if (type is "String" or "System.Type")
+                {
+                    string? value = blob.ReadSerializedString();
+                    arguments.Add(value == null ? "null" : $"\"{value}\"");
+                }
+                else if (type == "Int32")
+                    arguments.Add(blob.ReadInt32().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                else if (type == "Boolean")
+                    arguments.Add(blob.ReadBoolean().ToString());
+                else
+                    return string.Empty;
+            }
+            return arguments.Count == 0 ? string.Empty : $"({string.Join(", ", arguments)})";
+        }
+        catch (BadImageFormatException)
+        {
+            return string.Empty;
+        }
+    }
 
     private static bool IsRelevant(string name)
         => RelevantPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
@@ -261,13 +328,22 @@ public sealed class MetadataScanner
         public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode.ToString();
         public string GetSZArrayType(string elementType) => elementType + "[]";
         public string GetTypeFromDefinition(MetadataReader metadataReader, TypeDefinitionHandle handle, byte rawTypeKind)
-            => FormatType(metadataReader.GetString(metadataReader.GetTypeDefinition(handle).Namespace),
-                metadataReader.GetString(metadataReader.GetTypeDefinition(handle).Name));
+        {
+            TypeDefinition type = metadataReader.GetTypeDefinition(handle);
+            string name = metadataReader.GetString(type.Name);
+            TypeDefinitionHandle parent = type.GetDeclaringType();
+            return parent.IsNil
+                ? FormatType(metadataReader.GetString(type.Namespace), name)
+                : GetTypeFromDefinition(metadataReader, parent, rawTypeKind) + "+" + name;
+        }
         public string GetTypeFromReference(MetadataReader metadataReader, TypeReferenceHandle handle, byte rawTypeKind)
         {
             TypeReference reference = metadataReader.GetTypeReference(handle);
+            string name = metadataReader.GetString(reference.Name);
+            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
+                return GetTypeFromReference(metadataReader, (TypeReferenceHandle)reference.ResolutionScope, rawTypeKind) + "+" + name;
             string ns = reference.Namespace.IsNil ? string.Empty : metadataReader.GetString(reference.Namespace);
-            return FormatType(ns, metadataReader.GetString(reference.Name));
+            return FormatType(ns, name);
         }
         public string GetTypeFromSpecification(
             MetadataReader metadataReader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
