@@ -25,31 +25,16 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> disableVSyncForCap = null!;
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<bool> profileOnUpdate = null!;
-    private MelonPreferences_Entry<bool> profileModCallbacks = null!;
-    private MelonPreferences_Entry<string> profileModCallbackScope = null!;
     private MelonPreferences_Entry<bool> monitorManagedMemory = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
-    private MelonPreferences_Entry<bool> controllerPhoneHomeNavigation = null!;
     private MelonPreferences_Entry<bool> controllerPhoneLeftStickScrolling = null!;
     private MelonPreferences_Entry<int> controllerPhoneDpadRepeatDelay = null!;
     private MelonPreferences_Entry<int> controllerPhoneDpadRepeatInterval = null!;
-    private MelonPreferences_Entry<bool> controllerInkubatorRotation = null!;
-    private MelonPreferences_Entry<bool> controllerChassisHorn = null!;
-    private MelonPreferences_Entry<bool> controllerChassisHazard = null!;
-    private MelonPreferences_Entry<string> controllerChassisHornButton = null!;
-    private MelonPreferences_Entry<string> controllerChassisHazardButton = null!;
-    private MelonPreferences_Entry<bool> controllerSimpleCall = null!;
-    private MelonPreferences_Entry<string> controllerSimpleCallButton = null!;
-    private MelonPreferences_Entry<bool> diagnoseVehicleAwake = null!;
-    private MelonPreferences_Entry<bool> onFootFirstPersonBodyView = null!;
-    private MelonPreferences_Entry<int> firstPersonCameraVerticalOffset = null!;
-    private MelonPreferences_Entry<int> firstPersonCameraForwardOffset = null!;
     private MelonPreferences_Entry<bool> detectMainThreadStalls = null!;
     private MelonPreferences_Entry<int> mainThreadStallThresholdMs = null!;
     private bool runtimeInitialized;
-    private bool vehicleDiagnosticAttempted;
     private bool frameTimeWarningLogged;
     private bool frameRateWarningLogged;
     private bool controllerWarningLogged;
@@ -73,15 +58,11 @@ public sealed class CompatibilityHelperMod : MelonMod
     private long reportedDroppedStallRecords;
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
-    private Action<string>? phoneNavigationLogger;
-    private Action<string>? phoneInputContextLogger;
     private Action<string>? modCallbackWarningLogger;
     private Action<string>? modCallbackActivityReporter;
     private OnFootBodyViewController? onFootBodyView;
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
-    private Action<int?>? beforeVehicleEntry;
-    private Action<string>? onFootHandoffLogger;
     private CooperativeWorkExecutor? harmonyScan;
     private CooperativeWorkExecutor? controllerPatternScan;
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
@@ -113,53 +94,20 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Monitor frame spikes", "Collect frame-interval statistics while enabled.");
         profileOnUpdate = CreatePreference(preferences, legacyPreferences, "ProfileOnUpdate", false,
             "Profile S1CORE OnUpdate", "Measure elapsed time spent in S1CORE's own OnUpdate.");
-        profileModCallbacks = CreatePreference(preferences, legacyPreferences, "ProfileModCallbacks", false,
-            "Profile mod callbacks (experimental)", "Opt-in timing of direct MelonLoader callbacks and registered Harmony prefix, postfix, and finalizer methods. Reports include inclusive/exclusive time and current-thread managed allocations.");
-        profileModCallbackScope = preferences.CreateEntry("ProfileModCallbackScope", "*",
-            "Profiler mod scope",
-            "Comma-separated exact Melon names, Harmony IDs, or assembly names. Use * for all registered third-party callbacks; empty disables callback instrumentation.");
         monitorManagedMemory = CreatePreference(preferences, legacyPreferences, "MonitorManagedMemory", false,
             "Monitor managed .NET memory", "Capture .NET GC and process memory at enable and performance reports; excludes Unity IL2CPP GC.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
             "Frame spike threshold (ms)", "Count frame intervals at or above this threshold.");
         monitorSceneInitialization = CreatePreference(preferences, legacyPreferences, "MonitorSceneInitialization", false,
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
-        controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
+        controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", false,
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's right stick, or D-pad when no phone control is selected.");
-        controllerPhoneHomeNavigation = CreatePreference(preferences, legacyPreferences, "ControllerPhoneHomeNavigation", false,
-            "Phone home navigation repair (experimental)", "Use phone icon positions for native controller navigation; reopen the phone after changing this setting.");
         controllerPhoneLeftStickScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneLeftStickScrolling", false,
             "Allow left stick phone scrolling", "Also use the left stick for scrolling; may interfere with native phone navigation.");
         controllerPhoneDpadRepeatDelay = CreatePreference(preferences, legacyPreferences, "ControllerPhoneDpadRepeatDelayMs", 400,
             "Phone D-pad repeat delay (ms)", "Delay before holding D-pad up/down repeats fallback phone-list scrolling.");
         controllerPhoneDpadRepeatInterval = CreatePreference(preferences, legacyPreferences, "ControllerPhoneDpadRepeatIntervalMs", 150,
             "Phone D-pad repeat interval (ms)", "Repeat interval for held D-pad fallback phone-list scrolling.");
-        controllerInkubatorRotation = CreatePreference(preferences, legacyPreferences, "ControllerInkubatorRotation", false,
-            "Inkubator controller rotation", "Use Xbox LB/RB to rotate Inkubator's preview character while its editor is open.");
-        controllerChassisHorn = CreatePreference(preferences, legacyPreferences, "ControllerChassisHorn", false,
-            "Chassis controller horn", "Use the Xbox X / PlayStation Square button for a one-shot Chassis horn while driving.");
-        controllerChassisHazard = CreatePreference(preferences, legacyPreferences, "ControllerChassisHazard", false,
-            "Chassis controller hazard lights", "Use Xbox LB / PlayStation L1 to toggle Chassis hazard lights while driving.");
-        controllerChassisHornButton = preferences.CreateEntry("ControllerChassisHornButton", "buttonWest",
-            "Chassis horn gamepad control",
-            "Public Unity Input System Gamepad property name. Default buttonWest (Xbox X / PlayStation Square).");
-        controllerChassisHazardButton = preferences.CreateEntry("ControllerChassisHazardButton", "leftShoulder",
-            "Chassis hazard gamepad control",
-            "Public Unity Input System Gamepad property name. Default leftShoulder (Xbox LB / PlayStation L1).");
-        controllerSimpleCall = CreatePreference(preferences, legacyPreferences, "ControllerSimpleCall", false,
-            "SimpleCall controller action", "Use the Xbox X / PlayStation Square button to call the selected dealer while SimpleCall's button is active.");
-        controllerSimpleCallButton = preferences.CreateEntry("ControllerSimpleCallButton", "buttonWest",
-            "SimpleCall gamepad control",
-            "Public Unity Input System Gamepad property name. Default buttonWest; configure separately from Chassis horn if both are enabled.");
-        diagnoseVehicleAwake = CreatePreference(preferences, legacyPreferences, "DiagnoseVehicleAwake", false,
-            "Diagnose LandVehicle.Awake errors", "Log the first vehicle Awake exception and instance name without suppressing it.");
-        onFootFirstPersonBodyView = CreatePreference(preferences, legacyPreferences, "OnFootFirstPersonBodyView", false,
-            "On-foot first-person body view (experimental)",
-            "Show the local avatar body and hide its head only on foot in the default camera mode. Off by default; restores only state it still owns.");
-        firstPersonCameraVerticalOffset = CreatePreference(preferences, legacyPreferences, "FirstPersonCameraVerticalOffsetCm", 0,
-            "First-person camera height offset (cm)", "Move the rendered camera up or down while the experimental on-foot body view is active.");
-        firstPersonCameraForwardOffset = CreatePreference(preferences, legacyPreferences, "FirstPersonCameraForwardOffsetCm", 0,
-            "First-person camera forward offset (cm)", "Move the rendered camera forward or backward while the experimental on-foot body view is active.");
         detectMainThreadStalls = CreatePreference(preferences, legacyPreferences, "DetectMainThreadStalls", false,
             "Detect main-thread stalls", "Use a lightweight managed watchdog to detect missed Unity Update heartbeats. Reports are logged after the main thread resumes.");
         mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
@@ -168,18 +116,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         modCallbackWarningLogger = message => LoggerInstance.Warning(message);
         modCallbackActivityReporter = activity => mainThreadStallWatchdog?.SetActivity(activity);
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
-        phoneNavigationLogger = message => LoggerInstance.Warning(message);
-        phoneInputContextLogger = message => LoggerInstance.Msg(message);
         localHeldItemVisibility = new LocalHeldItemVisibility(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message),
             activity => mainThreadStallWatchdog?.SetActivity(activity));
-        beforeVehicleEntry = playerKey =>
-        {
-            onFootBodyView?.BeforeVehicleEntry(playerKey);
-            localHeldItemVisibility?.Restore();
-        };
-        onFootHandoffLogger = message => LoggerInstance.Warning(message);
 
         try
         {
@@ -491,17 +431,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             }
             return 1f / 60f;
         }
-    }
-
-    private void TryEnableVehicleDiagnostics()
-    {
-        if (vehicleDiagnosticAttempted || diagnoseVehicleAwake?.Value != true)
-            return;
-
-        vehicleDiagnosticAttempted = true;
-        VehicleAwakeDiagnostics.TryInstall(HarmonyInstance,
-            () => diagnoseVehicleAwake.Value,
-            message => LoggerInstance.Msg(message));
     }
 
     private void EnterSafeMode()
@@ -1006,7 +935,6 @@ public sealed class CompatibilityHelperMod : MelonMod
                 performance = new
                 {
                     modCallbackProfilingEnabled = modCallbackProfiler.Enabled,
-                    modCallbackProfilingScope = profileModCallbackScope.Value,
                     callbackTimings,
                     recentStalls = stalls.Select(stall => new
                     {

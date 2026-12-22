@@ -55,7 +55,58 @@ export describes Schedule I **0.4.7f12** and MelonLoader **0.7.3**. Metadata
 signatures and Harmony declarations are not proof that a hook executes or that
 a mod behaves as expected; validate runtime behavior in game.
 
-## S1CORE
+## Stability recovery build — read first
+
+The recovery build defaults to safe mode. Its gameplay compatibility is **not
+yet verified in game**. The older feature descriptions below describe the
+pre-recovery implementation; this section supersedes them.
+
+With the game closed, edit `MelonLoader/UserData/MelonPreferences.cfg` in a text
+editor. In its `[S1CORE]` section, `StabilitySafeMode = true` (the default)
+prevents optional S1CORE updates and Harmony patch installation. Set it to
+`false` and restart only if you explicitly want to test the limited options
+below. Changing it back to `true` during a session stops optional updates and
+attempts to restore owned state; restart before turning it off again. If the
+file or entry is absent, launch the game once with the mod installed and exit.
+This file is the fallback when the optional ModSettings menu cannot load; it
+does not depend on working in-game controls.
+
+All recovery boolean options below default to `false` and use **new names**:
+old boolean settings do not turn them on. Numeric defaults apply to new
+configurations; existing numeric values may be retained.
+
+| `[S1CORE]` key | Default | Effect when safe mode is off |
+|---|---:|---|
+| `StabilitySafeMode` | `true` | Master recovery gate; restarting is required to exit safe mode. |
+| `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
+| `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |
+| `RecoveryDisableVSyncForFrameRateCap` | `false` | Temporarily disables VSync only while the cap is applied. |
+| `RecoveryMonitorFrameSpikes` | `false` | Collects frame-interval statistics. |
+| `FrameSpikeThresholdMs` | `100` | Frame-spike threshold in milliseconds, clamped to 16–1,000. |
+| `RecoveryProfileOnUpdate` | `false` | Measures S1CORE's own update time and thread allocations. |
+| `RecoveryMonitorManagedMemory` | `false` | Samples managed GC and process memory at reports. |
+| `RecoveryMonitorSceneInitialization` | `false` | Reports scene-loaded to scene-initialized intervals. |
+| `RecoveryControllerPhoneScrolling` | `false` | Experimental controller scrolling; may conflict with phone mods. |
+| `RecoveryControllerPhoneLeftStickScrolling` | `false` | Also permits left-stick scrolling. |
+| `ControllerPhoneDpadRepeatDelayMs` | `400` | Initial D-pad repeat delay. |
+| `ControllerPhoneDpadRepeatIntervalMs` | `150` | D-pad repeat interval. |
+| `RecoveryDetectMainThreadStalls` | `false` | Enables the managed heartbeat watchdog. |
+| `MainThreadStallThresholdMs` | `500` | Stall logging threshold, clamped to 250–5,000 ms. |
+
+Native GameInput suppression/axis clearing, native UIScreen focus, phone
+lifecycle/`UISelectable.OnSelect` and home navigation hooks, first-person
+body/held-item/camera changes, self-impact filtering, vehicle hooks, controller
+action adapters, MapExpansions markers, and third-party callback profiling are
+**unavailable in this recovery build**, even with safe mode off. Their previous
+preferences are ignored, not migrated. This deliberately sacrifices those
+features rather than activating unverified hooks. Existing code remains for
+future investigation; no runtime fixes or performance gains are claimed.
+
+The installed Mod Manager & Phone App exports preference-reading APIs, but its
+metadata does not establish a `ModSettings.Settings` assembly. The missing
+optional ModSettings API does not prevent editing MelonPreferences.cfg.
+
+## S1CORE (pre-recovery feature descriptions)
 
 A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
 

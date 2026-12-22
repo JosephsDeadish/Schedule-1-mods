@@ -1,5 +1,54 @@
 # S1CORE implementation status
 
+## Stability recovery — current build
+
+This section supersedes historical implementation claims below. The recovery
+build has **not** been tested in Schedule I; normal gameplay, phone navigation,
+rendering and performance are not claimed fixed.
+
+- **Default-on master safe mode:** `StabilitySafeMode` prevents optional update
+  work and installs no S1CORE runtime Harmony hooks. New `Recovery`-prefixed
+  booleans default off and do not inherit old settings. Entering safe mode
+  while running stops further optional updates, removes S1CORE-owned Harmony
+  hooks, and attempts conditional state restoration; leaving it requires a
+  restart. Cleanup errors are logged and require a restart.
+- **Unavailable even outside safe mode:** native GameInput and UIScreen
+  integration, phone lifecycle/selection/home hooks, body/held-item/camera
+  changes, impact guard, vehicle diagnostics, controller action adapters,
+  expansion markers and third-party profiler are disconnected from runtime.
+  Their historical preference values cannot reactivate them. The old code is
+  retained for investigation; this is a disablement, not a functional repair.
+- **Still opt-in outside safe mode:** FPS/VSync controls, S1CORE-only update
+  profiling, frame/memory/scene/stall diagnostics, and experimental phone
+  scrolling. README lists every current preference and its default. Explicit
+  menu reports are on-demand only. MelonPreferences.cfg is the keyboard- and
+  controller-independent configuration fallback.
+- **Phone diagnosis:** exported `HomeScreen.uiPanel` is declared as `UIPanel`;
+  `UIContentPanel` derives from `UIPanel`. The export and log do not prove the
+  concrete native object type or whether a managed base wrapper needs an
+  IL2CPP cast. The home interception is disconnected, not "fixed"; the game
+  and Sideload/PhoneScroll/Reflash/Mod Manager retain their own hooks.
+- **Exception handling:** the disabled held-item helper now attempts rollback
+  on partial application and reports a reflection invocation's underlying
+  exception. A same-value change by another owner cannot be distinguished,
+  and camera offset/body visibility are not claimed safe.
+- **Updated issue #2 log:** 5,936 lines; 31 reported recovered stalls total
+  78,784 ms, longest 14,391 ms, including loading intervals. A 597 ms interval
+  near the profiler's 256-callback limit is correlation only. Profiling cost
+  has not been measured independently in-game; third-party instrumentation is
+  disabled. S1CORE-only profiling measures just its `OnUpdate` region.
+- **Other errors:** the log shows 14 `Inventory.GetCopy` /
+  `NPCData.PopulateNPCData` / `NPCData.GetDeepCopy` / `NPC.Awake` exceptions
+  amid Northtown resident cloning; it does not identify the null member.
+  Rain's `supercar(Clone)` throws in `LandVehicle.Awake` while `Seats`,
+  `boundingBox`, `driveWheels` and `steerWheels` are reported present; the
+  missing dependency is not established. Neither error is suppressed or
+  patched, and neither is claimed fixed.
+- **Validation limits:** synthetic tests cover safe-mode latching, isolated
+  recovery key names, renderer rollback, and existing focus/input/ownership
+  policies; they do not prove IL2CPP/Harmony behavior, real input pass-through,
+  phone integration, renderer ownership, multiplayer or gameplay stability.
+
 This checklist is a handoff, not a completion claim. “Implemented” means code
 exists; it does not mean the feature has been verified in Schedule I. Current
 source baseline begins at `f393b68`; later scoped improvements are tracked
