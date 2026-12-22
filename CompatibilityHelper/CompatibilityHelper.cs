@@ -21,6 +21,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
     private MelonPreferences_Entry<bool> controllerPhoneScrolling = null!;
+    private MelonPreferences_Entry<bool> controllerPhoneHomeNavigation = null!;
     private MelonPreferences_Entry<bool> controllerPhoneLeftStickScrolling = null!;
     private MelonPreferences_Entry<int> controllerPhoneDpadRepeatDelay = null!;
     private MelonPreferences_Entry<int> controllerPhoneDpadRepeatInterval = null!;
@@ -61,6 +62,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private long reportedDroppedStallRecords;
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
+    private Action<string>? phoneNavigationLogger;
     private OnFootBodyViewController? onFootBodyView;
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
@@ -102,6 +104,8 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Log scene init intervals", "Log time between MelonLoader scene callbacks.");
         controllerPhoneScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneScrolling", true,
             "Controller phone scrolling", "Scroll the selected phone list with a connected gamepad's right stick, or D-pad when no phone control is selected.");
+        controllerPhoneHomeNavigation = CreatePreference(preferences, legacyPreferences, "ControllerPhoneHomeNavigation", false,
+            "Phone home navigation repair (experimental)", "Use phone icon positions for native controller navigation; reopen the phone after changing this setting.");
         controllerPhoneLeftStickScrolling = CreatePreference(preferences, legacyPreferences, "ControllerPhoneLeftStickScrolling", false,
             "Allow left stick phone scrolling", "Also use the left stick for scrolling; may interfere with native phone navigation.");
         controllerPhoneDpadRepeatDelay = CreatePreference(preferences, legacyPreferences, "ControllerPhoneDpadRepeatDelayMs", 400,
@@ -141,6 +145,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         runtimeInitialized = true;
         ExpansionMapMarkers.Initialize(message => LoggerInstance.Warning(message));
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
+        phoneNavigationLogger = message => LoggerInstance.Warning(message);
         localHeldItemVisibility = new LocalHeldItemVisibility(message => LoggerInstance.Warning(message));
         onFootBodyView = new OnFootBodyViewController(OnFootBodyViewRuntime.Capture,
             message => LoggerInstance.Warning(message),
@@ -227,6 +232,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Slider(ModName, "Frame spike threshold (ms)", frameSpikeThreshold, 16, 1000);
         SettingsMenuIntegration.Toggle(ModName, "Log scene init intervals", monitorSceneInitialization);
         SettingsMenuIntegration.Toggle(ModName, "Controller phone scrolling", controllerPhoneScrolling);
+        SettingsMenuIntegration.Toggle(ModName, "Phone home navigation repair (experimental)", controllerPhoneHomeNavigation);
         SettingsMenuIntegration.Toggle(ModName, "Allow left stick phone scrolling", controllerPhoneLeftStickScrolling);
         SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat delay (ms)", controllerPhoneDpadRepeatDelay, 100, 1500);
         SettingsMenuIntegration.Slider(ModName, "Phone D-pad repeat interval (ms)", controllerPhoneDpadRepeatInterval, 50, 1000);
@@ -342,6 +348,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
+            PhoneHomeNavigationHooks.Update(HarmonyInstance, controllerPhoneHomeNavigation.Value, phoneNavigationLogger!);
             phoneScroller?.Tick(controllerPhoneScrolling.Value, deltaTime,
                 controllerPhoneLeftStickScrolling.Value,
                 controllerPhoneDpadRepeatDelay.Value,

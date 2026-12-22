@@ -34,6 +34,7 @@
     <Compile Include="../../CompatibilityHelper/FirstPersonRendererDiagnostics.cs" Link="FirstPersonRendererDiagnostics.cs" />
     <Compile Include="../../CompatibilityHelper/LocalHeldItemVisibility.cs" Link="LocalHeldItemVisibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerPhoneScroller.cs" Link="ControllerPhoneScroller.cs" />
+    <Compile Include="../../CompatibilityHelper/PhoneHomeNavigation.cs" Link="PhoneHomeNavigation.cs" />
     <Compile Include="../../CompatibilityHelper/OnFootBodyView.cs" Link="OnFootBodyView.cs" />
     <Compile Include="../../CompatibilityHelper/OptionalFeature.cs" Link="OptionalFeature.cs" />
     <Compile Include="../../CompatibilityHelper/PatchSnapshotFormatting.cs" Link="PatchSnapshotFormatting.cs" />
