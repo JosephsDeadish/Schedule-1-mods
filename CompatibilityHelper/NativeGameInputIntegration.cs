@@ -69,24 +69,24 @@ internal static class NativeGameInputIntegration
             SetAxis(cameraAxis, CreateZeroVector());
             SetAxis(vehicleDriveAxis, 0f);
         }
-
-        internal static bool ShouldSuppressGameplayAction()
-            => ControllerInputContextRouter.Shared.SuppressesNativeGameplayInput;
-
-        internal static bool TryGetVerifiedAxisClearTransition(out bool shouldClear)
-        {
-            string? previous = previousOwnedContext;
-            string current = ControllerInputContextRouter.Shared.ActiveContext;
-            bool previousSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(previous);
-            bool currentSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(current);
-            shouldClear = previousSuppression != currentSuppression;
-            previousOwnedContext = current;
-            return shouldClear;
-        }
         catch (Exception ex)
         {
             WarnAxes($"Native gameplay axes could not be cleared safely ({ex.GetType().Name}).");
         }
+    }
+
+    internal static bool ShouldSuppressGameplayAction()
+        => ControllerInputContextRouter.Shared.SuppressesNativeGameplayInput;
+
+    internal static bool TryGetVerifiedAxisClearTransition(out bool shouldClear)
+    {
+        string? previous = previousOwnedContext;
+        string current = ControllerInputContextRouter.Shared.ActiveContext;
+        bool previousSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(previous);
+        bool currentSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(current);
+        shouldClear = previousSuppression != currentSuppression;
+        previousOwnedContext = current;
+        return shouldClear;
     }
 
     private static void TryPatchAxisCallback(HarmonyLib.Harmony harmony, Type gameInput, string name)
