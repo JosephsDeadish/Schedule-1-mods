@@ -30,6 +30,24 @@ internal static class ControllerInputContextRouterTests
             "Closing the remaining UI scope must restore the current gameplay context.");
         router.Reset();
         Check(router.ActiveContext == "gameplay", "Reset after scene/device changes must restore gameplay context.");
+
+        Check(!NativeInputRoutingPolicy.SuppressesGameplayInput("gameplay"),
+            "Gameplay context must preserve native input.");
+        Check(!NativeInputRoutingPolicy.SuppressesGameplayInput("vehicle"),
+            "Vehicle and unknown base contexts must preserve native input.");
+        Check(!NativeInputRoutingPolicy.SuppressesGameplayInput("stale-weird-context"),
+            "Unknown or stale contexts must preserve native input.");
+        Check(NativeInputRoutingPolicy.SuppressesGameplayInput("phone"),
+            "Only positively owned phone context may suppress gameplay actions.");
+        Check(NativeInputRoutingPolicy.SuppressesGameplayInput("ui"),
+            "Only positively owned UI context may suppress gameplay actions.");
+        Check(NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("gameplay", "phone")
+            && NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("phone", "gameplay"),
+            "Axes may clear only on verified ownership transitions.");
+        Check(!NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("phone", "modal"),
+            "Switching between owned interface contexts must not repeatedly clear axes.");
+        Check(!NativeInputRoutingPolicy.IsVerifiedAxisClearTransition("unknown", "gameplay"),
+            "Unknown and gameplay contexts must remain native pass-through.");
         Console.WriteLine("Controller input context routing checks passed.");
     }
 

@@ -5,7 +5,7 @@ namespace CompatibilityHelper;
 
 internal sealed class ConditionalRendererVisibility
 {
-    private readonly List<(Func<bool> IsEnabled, Action<bool> SetEnabled)> renderers = new();
+    private readonly List<OwnedRendererState> renderers = new();
     private object? owner;
 
     internal bool IsOwned => owner != null;
@@ -22,7 +22,7 @@ internal sealed class ConditionalRendererVisibility
             {
                 if (!target.IsEnabled())
                     continue;
-                renderers.Add(target);
+                renderers.Add(new OwnedRendererState(target.IsEnabled, target.SetEnabled, target.IsEnabled()));
                 target.SetEnabled(false);
             }
         }
@@ -39,17 +39,23 @@ internal sealed class ConditionalRendererVisibility
         {
             try
             {
-                if (!renderer.IsEnabled())
+                bool current = renderer.IsEnabled();
+                if (current == false && renderer.ValueBeforeOwnership)
                     renderer.SetEnabled(true);
             }
             catch
             {
-                // A renderer may have been destroyed during an equipment or scene transition.
+                // A renderer may have been destroyed or replaced during an equipment or scene transition.
             }
         }
         renderers.Clear();
         owner = null;
     }
+
+    private readonly record struct OwnedRendererState(
+        Func<bool> IsEnabled,
+        Action<bool> SetEnabled,
+        bool ValueBeforeOwnership);
 }
 
 internal sealed class LocalHeldItemVisibility
@@ -66,6 +72,7 @@ internal sealed class LocalHeldItemVisibility
     private int? currentEquippableId;
     private bool warned;
     private bool failed;
+    private string currentReflectionOperation = "Lifecycle check";
 
     internal LocalHeldItemVisibility(Action<string> warningLogger) => this.warningLogger = warningLogger;
 
@@ -79,7 +86,9 @@ internal sealed class LocalHeldItemVisibility
 
         try
         {
+            currentReflectionOperation = "Static property PlayerScripts.Player.Local";
             object? equippable = GetCurrentEquippable();
+            currentReflectionOperation = "Object lifetime Equippable.InstanceID";
             int? equippableId = equippable == null ? null : OnFootBodyViewRuntime.GetInstanceId(equippable);
             if (equippableId == currentEquippableId)
                 return;
@@ -89,20 +98,29 @@ internal sealed class LocalHeldItemVisibility
             if (equippable == null)
                 return;
 
+            currentReflectionOperation = "Type lookup UnityEngine.Renderer";
             Type rendererType = OnFootBodyViewRuntime.FindGameType(RendererTypeNames);
+            currentReflectionOperation = "Method GetComponentsInChildren(Transform/Renderer)";
             object? components = FindRenderers(equippable, rendererType);
             var targets = new List<(Func<bool> IsEnabled, Action<bool> SetEnabled)>();
             foreach (object renderer in Enumerate(components))
             {
+                currentReflectionOperation = $"Property {renderer.GetType().FullName}.enabled Get/Set";
                 PropertyInfo enabledProperty = renderer.GetType().GetProperty("enabled", InstanceMembers)
                     ?? throw new MissingMemberException(renderer.GetType().FullName, "enabled");
                 if (enabledProperty.PropertyType != typeof(bool)
                     || enabledProperty.GetMethod == null
                     || enabledProperty.SetMethod == null)
                     throw new MissingMemberException(renderer.GetType().FullName, "writable Boolean enabled");
-                targets.Add((
-                    () => enabledProperty.GetValue(renderer) is true,
-                    value => enabledProperty.SetValue(renderer, value)));
+                targets.Add((() =>
+                {
+                    currentReflectionOperation = $"Property {renderer.GetType().FullName}.enabled Get";
+                    return enabledProperty.GetValue(renderer) is true;
+                }, value =>
+                {
+                    currentReflectionOperation = $"Property {renderer.GetType().FullName}.enabled Set({value})";
+                    enabledProperty.SetValue(renderer, value);
+                }));
             }
             visibility.Apply(equippable, targets);
         }
@@ -115,7 +133,7 @@ internal sealed class LocalHeldItemVisibility
             warned = true;
             Exception cause = ex is TargetInvocationException && ex.InnerException != null
                 ? ex.GetBaseException() : ex;
-            warningLogger($"Duplicate local held-item visibility adjustment stopped ({cause.GetType().Name}: {cause.Message}); attempted renderer rollback; body-view state is unchanged.");
+            warningLogger($"Duplicate local held-item visibility adjustment stopped at {currentReflectionOperation} ({ex.GetType().Name} -> {cause.GetType().Name}: {cause.Message}); attempted owned renderer rollback; body-view state is unchanged.");
         }
     }
 

@@ -54,6 +54,28 @@ exists; it does not mean the feature has been verified in Schedule I. Current
 source baseline begins at `f393b68`; later scoped improvements are tracked
 below.
 
+## Repaired experimental integrations
+
+- Native input routing now uses a positive-ownership policy. `phone`, `ui`,
+  `modal`, `menu`, and `inventory` are recognized owned contexts; unknown,
+  stale, vehicle and gameplay contexts pass through. Axis clearing occurs only
+  on owned-context transitions, not every callback.
+- Phone home navigation validates the exported `UIPanel` base type and patches
+  the native `Navigate(Vector2)` API when available. Selection continues to use
+  `SelectSelectable` and `ScrollToCurrentSelectedSelectable`; dynamic icon
+  discovery remains scoped to the live home panel.
+- Held-item visibility tracks each renderer's original enabled state and
+  restores only S1CORE-owned values that have not changed externally.
+- Four independent recovery toggles are default-off:
+  `RecoveryNativeGameInput`, `RecoveryNativeUiInput`,
+  `RecoveryPhoneNavigation`, and `RecoveryFirstPersonRendering`.
+- `EmergencySafeMode` remains the master gate and disables every toggle.
+  Legacy `StabilitySafeMode` and legacy feature names do not migrate.
+
+These repairs still require in-game verification. Successful synthetic tests
+and compilation do not prove IL2CPP object lifetimes, native input pass-through,
+phone navigation, or camera/renderer behavior.
+
 ## Build and dependencies
 
 - [x] **Implemented and compiled:** MelonLoader 0.7.3 `net6` and Harmony build

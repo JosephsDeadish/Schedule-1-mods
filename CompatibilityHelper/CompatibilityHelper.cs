@@ -19,6 +19,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     private const string PreferenceCategoryName = "S1CORE";
     private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
     private MelonPreferences_Entry<bool> stabilitySafeMode = null!;
+    private MelonPreferences_Entry<bool> nativeGameInput = null!;
+    private MelonPreferences_Entry<bool> nativeUiInput = null!;
+    private MelonPreferences_Entry<bool> phoneNavigation = null!;
+    private MelonPreferences_Entry<bool> firstPersonRendering = null!;
     private RecoveryModeGate? recoveryMode;
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
@@ -79,6 +83,14 @@ public sealed class CompatibilityHelperMod : MelonMod
         stabilitySafeMode = preferences.CreateEntry(PreferenceMigration.SafeModeIdentifier, true,
             "Stability safe mode", "Disables optional S1CORE behavior. Restart after turning it off.");
         recoveryMode = new RecoveryModeGate(stabilitySafeMode.Value);
+        nativeGameInput = CreatePreference(preferences, legacyPreferences, "NativeGameInput", false,
+            "Experimental native GameInput repair", "Repairs recognized native GameInput interface ownership only.");
+        nativeUiInput = CreatePreference(preferences, legacyPreferences, "NativeUiInput", false,
+            "Experimental native UI input repair", "Repairs recognized UIScreen and UI focus ownership only.");
+        phoneNavigation = CreatePreference(preferences, legacyPreferences, "PhoneNavigation", false,
+            "Experimental phone navigation repair", "Uses native UIPanel selection and navigation APIs.");
+        firstPersonRendering = CreatePreference(preferences, legacyPreferences, "FirstPersonRendering", false,
+            "Experimental first-person rendering repair", "Repairs owned held-item and body-renderer visibility only.");
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
             "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
@@ -202,6 +214,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void RegisterSettingsMenu()
     {
         SettingsMenuIntegration.Toggle(ModName, "Stability safe mode (restart to disable)", stabilitySafeMode);
+        SettingsMenuIntegration.Toggle(ModName, "Experimental native GameInput repair", nativeGameInput);
+        SettingsMenuIntegration.Toggle(ModName, "Experimental native UI input repair", nativeUiInput);
+        SettingsMenuIntegration.Toggle(ModName, "Experimental phone navigation repair", phoneNavigation);
+        SettingsMenuIntegration.Toggle(ModName, "Experimental first-person rendering repair", firstPersonRendering);
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
@@ -264,6 +280,74 @@ public sealed class CompatibilityHelperMod : MelonMod
     private void UpdateCore()
     {
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
+
+        if (nativeGameInput.Value)
+        {
+            try
+            {
+                NativeGameInputIntegration.Update(HarmonyInstance,
+                    message => LoggerInstance.Warning(message));
+                if (NativeGameInputIntegration.TryGetVerifiedAxisClearTransition(out bool shouldClear)
+                    && shouldClear)
+                    NativeGameInputIntegration.ClearGameplayAxes();
+            }
+            catch (Exception ex)
+            {
+                LoggerInstance.Warning($"Native GameInput repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); native input remains active.");
+                nativeGameInput.Value = false;
+            }
+        }
+
+        if (nativeUiInput.Value)
+        {
+            try
+            {
+                NativeUiFocusHooks.Update(HarmonyInstance,
+                    message => LoggerInstance.Warning(message));
+                NativeUiFocusHooks.SyncInputContext();
+            }
+            catch (Exception ex)
+            {
+                LoggerInstance.Warning($"Native UI input repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); native UI navigation remains active.");
+                nativeUiInput.Value = false;
+                NativeUiFocusHooks.Reset();
+            }
+        }
+
+        if (phoneNavigation.Value)
+        {
+            try
+            {
+                PhoneHomeNavigationHooks.Update(HarmonyInstance, true,
+                    message => LoggerInstance.Warning(message));
+            }
+            catch (Exception ex)
+            {
+                LoggerInstance.Warning($"Phone navigation repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); native navigation remains active.");
+                phoneNavigation.Value = false;
+            }
+        }
+
+        if (firstPersonRendering.Value)
+        {
+            try
+            {
+                localHeldItemVisibility?.Tick(true);
+                onFootBodyView?.Tick(true);
+            }
+            catch (Exception ex)
+            {
+                LoggerInstance.Warning($"First-person rendering repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); speculative rendering changes are disabled.");
+                localHeldItemVisibility?.Restore();
+                onFootBodyView?.Reset();
+                firstPersonRendering.Value = false;
+            }
+        }
+        else
+        {
+            localHeldItemVisibility?.Restore();
+            onFootBodyView?.Tick(false);
+        }
 
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()
@@ -450,6 +534,10 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void EnterSafeMode()
     {
+        nativeGameInput.Value = false;
+        nativeUiInput.Value = false;
+        phoneNavigation.Value = false;
+        firstPersonRendering.Value = false;
         void Cleanup(string operation, Action action)
         {
             try { action(); }

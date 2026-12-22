@@ -22,6 +22,7 @@
     <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerUiFocusManager.cs" Link="ControllerUiFocusManager.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerInputContextRouter.cs" Link="ControllerInputContextRouter.cs" />
+    <Compile Include="../../CompatibilityHelper/NativeInputRoutingPolicy.cs" Link="NativeInputRoutingPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/NestedScrollToSelection.cs" Link="NestedScrollToSelection.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerInputConflictPolicy.cs" Link="ControllerInputConflictPolicy.cs" />
     <Compile Include="../../CompatibilityHelper/FirstPersonSelfImpactGuardMath.cs" Link="FirstPersonSelfImpactGuardMath.cs" />

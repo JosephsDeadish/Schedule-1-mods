@@ -75,9 +75,28 @@ All recovery boolean options below default to `false` and use **new names**:
 old boolean settings do not turn them on. Numeric defaults apply to new
 configurations; existing numeric values may be retained.
 
+Experimental integrations are independent. Emergency safe mode overrides all
+four toggles. Test only one at a time:
+
+1. Close the game and set `EmergencySafeMode = true`.
+2. Start the game once, exit, then set `EmergencySafeMode = false`.
+3. Set exactly one of `RecoveryNativeGameInput`, `RecoveryNativeUiInput`,
+   `RecoveryPhoneNavigation`, or `RecoveryFirstPersonRendering` to `true`.
+4. Restart the game and verify only that feature's behavior.
+5. Exit, set that feature back to `false`, and return `EmergencySafeMode = true`
+   before testing another feature.
+
+The legacy `StabilitySafeMode` key and legacy feature names are intentionally
+ignored. The four recovery toggles are the only opt-in keys for repaired
+experimental behavior.
+
 | `[S1CORE]` key | Default | Effect when safe mode is off |
 |---|---:|---|
 | `EmergencySafeMode` | `true` | Master recovery gate; restarting is required to exit safe mode. Existing `StabilitySafeMode` values are ignored. |
+| `RecoveryNativeGameInput` | `false` | Positive-evidence native GameInput ownership repair. Unknown contexts pass through. |
+| `RecoveryNativeUiInput` | `false` | Native UIScreen/UI focus ownership repair with teardown cleanup. |
+| `RecoveryPhoneNavigation` | `false` | Native UIPanel-based phone navigation and dynamic app selection repair. |
+| `RecoveryFirstPersonRendering` | `false` | Owned held-item/body-view renderer visibility repair. |
 | `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
 | `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |
 | `RecoveryDisableVSyncForFrameRateCap` | `false` | Temporarily disables VSync only while the cap is applied. |

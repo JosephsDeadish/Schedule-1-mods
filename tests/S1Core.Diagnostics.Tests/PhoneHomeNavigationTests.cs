@@ -17,7 +17,7 @@ internal static class PhoneHomeNavigationTests
         var e = icons.Add(2, -10);
         var f = icons.Add(12, -10);
         var home = new Home { uiPanel = panel, appIconContainer = icons };
-        var navigation = new PhoneHomeNavigation(typeof(Panel), typeof(Selectable), typeof(Button), typeof(ScrollRect), typeof(CanvasGroup));
+        var navigation = new PhoneHomeNavigation(typeof(UIPanel), typeof(Selectable), typeof(Button), typeof(ScrollRect), typeof(CanvasGroup));
         navigation.SetHome(home, true);
         Check(a.TypedCalls > 0 && a.GenericCalls == 0,
             "Icon discovery must prefer the non-generic GetComponent(Type) overload when present.");
@@ -223,11 +223,11 @@ internal static class PhoneHomeNavigationTests
     }
     private sealed class Selectable
     {
-        public Panel? ParentPanel { get; set; }
+        public UIPanel? ParentPanel { get; set; }
         public bool CanBeSelected = true;
         public bool isActiveAndEnabled = true;
     }
-    private sealed class Panel
+    private class UIPanel
     {
         public int Adds;
         public bool LastScroll;
@@ -245,5 +245,6 @@ internal static class PhoneHomeNavigationTests
             LastScroll = scrollToSelectable;
         }
     }
+    private sealed class Panel : UIPanel { }
     private sealed record Point(float x, float y);
 }

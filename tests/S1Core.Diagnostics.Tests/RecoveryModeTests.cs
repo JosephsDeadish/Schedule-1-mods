@@ -23,6 +23,18 @@ internal static class RecoveryModeTests
         Check(PreferenceMigration.SafeModeIdentifier == "EmergencySafeMode"
             && PreferenceMigration.SafeModeIdentifier != "StabilitySafeMode",
             "The pre-recovery safe-mode preference must not silently opt out of the emergency gate.");
+        foreach (string feature in new[]
+        {
+            "NativeGameInput",
+            "NativeUiInput",
+            "PhoneNavigation",
+            "FirstPersonRendering"
+        })
+        {
+            string recoveryName = PreferenceMigration.RecoveryBooleanIdentifier(feature);
+            Check(recoveryName != feature && recoveryName.StartsWith("Recovery", StringComparison.Ordinal),
+                "Experimental feature settings must use isolated recovery preference names.");
+        }
 
         bool first = true;
         bool second = true;

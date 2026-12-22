@@ -8,7 +8,7 @@ internal static class PhoneHomeNavigationHooks
     private static readonly AssemblyAwareCache<Type> HomeType = new(() => FindType(
         "Il2CppScheduleOne.UI.Phone.HomeScreen", "ScheduleOne.UI.Phone.HomeScreen"));
     private static readonly AssemblyAwareCache<Type> PanelType = new(() => FindType(
-        "Il2CppScheduleOne.UIContentPanel", "ScheduleOne.UIContentPanel"));
+        "Il2CppScheduleOne.UIPanel", "ScheduleOne.UIPanel"));
     private static readonly AssemblyAwareCache<Type> SelectableType = new(() => FindType(
         "Il2CppScheduleOne.UISelectable", "ScheduleOne.UISelectable"));
     private static readonly AssemblyAwareCache<Type> ButtonType = new(() => FindType("UnityEngine.UI.Button"));
@@ -48,9 +48,8 @@ internal static class PhoneHomeNavigationHooks
                 && m.GetParameters()[0].ParameterType.FullName == "UnityEngine.Vector2").ToArray();
             if (activate == null || navigate.Length != 1)
                 throw new MissingMethodException("Phone home-screen navigation API was not found.");
-            if (!navigate[0].IsVirtual || navigate[0].GetBaseDefinition().Name != "Navigate"
-                || navigate[0].GetBaseDefinition().DeclaringType?.Name != "UIPanel")
-                throw new MissingMethodException("UIContentPanel.Navigate is not the expected UIPanel override.");
+            if (navigate[0].DeclaringType != panel)
+                throw new MissingMethodException("UIPanel.Navigate(Vector2) was not found on the declared UIPanel type.");
             navigation = new PhoneHomeNavigation(panel, selectable, button, scrollRect, canvasGroup);
             harmony.Patch(activate, postfix: new HarmonyMethod(typeof(PhoneHomeNavigationHooks),
                 nameof(HomeActivePostfix)) { priority = Priority.Last });

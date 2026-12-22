@@ -10,6 +10,16 @@ public sealed class ControllerInputContextRouter
 
     public string ActiveContext => overrides.Count == 0 ? baseContext : overrides[^1].Context;
 
+    public bool SuppressesNativeGameplayInput
+        => NativeInputRoutingPolicy.SuppressesGameplayInput(ActiveContext);
+
+    public bool TryGetOwnedContextTransition(string? previousContext, out bool suppressNativeGameplayInput)
+    {
+        bool previous = NativeInputRoutingPolicy.SuppressesGameplayInput(previousContext);
+        suppressNativeGameplayInput = SuppressesNativeGameplayInput;
+        return previous != suppressNativeGameplayInput;
+    }
+
     public void SetBaseContext(string context)
     {
         if (string.IsNullOrWhiteSpace(context))

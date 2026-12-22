@@ -20,6 +20,7 @@ internal static class NativeGameInputIntegration
     private static bool axesWarningLogged;
     private static bool actionsWarningLogged;
     private static Type? attemptedGameInputType;
+    private static string? previousOwnedContext;
     private static Action<string>? logger;
 
     private static readonly (string Name, string[] Parameters)[] GameplayCallbacks =
@@ -67,6 +68,20 @@ internal static class NativeGameInputIntegration
             SetAxis(motionAxis, CreateZeroVector());
             SetAxis(cameraAxis, CreateZeroVector());
             SetAxis(vehicleDriveAxis, 0f);
+        }
+
+        internal static bool ShouldSuppressGameplayAction()
+            => ControllerInputContextRouter.Shared.SuppressesNativeGameplayInput;
+
+        internal static bool TryGetVerifiedAxisClearTransition(out bool shouldClear)
+        {
+            string? previous = previousOwnedContext;
+            string current = ControllerInputContextRouter.Shared.ActiveContext;
+            bool previousSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(previous);
+            bool currentSuppression = NativeInputRoutingPolicy.SuppressesGameplayInput(current);
+            shouldClear = previousSuppression != currentSuppression;
+            previousOwnedContext = current;
+            return shouldClear;
         }
         catch (Exception ex)
         {
@@ -186,18 +201,13 @@ internal static class NativeGameInputIntegration
 
     private static bool AxisCallbackPrefix()
     {
-        if (!GameplayInputSuppressed)
+        if (!ShouldSuppressGameplayAction())
             return true;
-        ClearGameplayAxes();
         return false;
     }
 
     private static bool GameplayCallbackPrefix()
-        => !GameplayInputSuppressed;
-
-    private static bool GameplayInputSuppressed
-        => !string.Equals(ControllerInputContextRouter.Shared.ActiveContext, "gameplay",
-            StringComparison.OrdinalIgnoreCase);
+        => !ShouldSuppressGameplayAction();
 
     private static object? CreateZeroVector()
     {
