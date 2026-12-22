@@ -15,6 +15,7 @@ internal sealed class NestedScrollToSelection
     private readonly Dictionary<(Type, string), PropertyInfo?> properties = new();
     private readonly Dictionary<(Type, string), MemberInfo?> numericMembers = new();
     private object? lastSelection;
+    private bool processingSelection;
 
     internal NestedScrollToSelection(Type scrollRectType, Type vector3Type, Type rectTransformType)
     {
@@ -25,20 +26,28 @@ internal sealed class NestedScrollToSelection
 
     internal void OnSelected(object selectable)
     {
-        if (Same(lastSelection, selectable))
+        if (processingSelection || Same(lastSelection, selectable))
             return;
         lastSelection = selectable;
-        object? transform = Read(selectable, "transform");
-        object? rectTransform = Component(transform, rectTransformType);
-        if (transform == null || rectTransform == null)
-            return;
-        while (transform != null)
+        processingSelection = true;
+        try
         {
-            object? scroll = Component(transform, scrollRectType);
-            if (scroll != null && Read(scroll, "isActiveAndEnabled") is true
-                && Read(Read(scroll, "gameObject"), "activeInHierarchy") is true)
-                TryScroll(scroll, rectTransform);
-            transform = Read(transform, "parent");
+            object? transform = Read(selectable, "transform");
+            object? rectTransform = Component(transform, rectTransformType);
+            if (transform == null || rectTransform == null)
+                return;
+            while (transform != null)
+            {
+                object? scroll = Component(transform, scrollRectType);
+                if (scroll != null && Read(scroll, "isActiveAndEnabled") is true
+                    && Read(Read(scroll, "gameObject"), "activeInHierarchy") is true)
+                    TryScroll(scroll, rectTransform);
+                transform = Read(transform, "parent");
+            }
+        }
+        finally
+        {
+            processingSelection = false;
         }
     }
 

@@ -24,6 +24,29 @@ internal static class NestedScrollToSelectionTests
         Check(inner.VerticalWrites == 1 && outer.VerticalWrites == 1,
             "Repeated selection notifications for the same control must not cause scroll jitter.");
 
+        var reentrantInner = new ScrollRect(viewport, content);
+        var reentrantOuter = new ScrollRect(viewport, content);
+        var reentrantInnerHost = new Transform { Scroll = reentrantInner };
+        var reentrantOuterHost = new Transform { Scroll = reentrantOuter };
+        reentrantInnerHost.parent = reentrantOuterHost;
+        var reentrantSelected = new Selectable
+        {
+            transform = new Transform { Rect = selectedRect, parent = reentrantInnerHost }
+        };
+        var callbackSelected = new Selectable
+        {
+            transform = new Transform { Rect = selectedRect, parent = reentrantInnerHost }
+        };
+        var reentrantScroller = new NestedScrollToSelection(typeof(ScrollRect), typeof(Vector3), typeof(Rect));
+        reentrantInner.OnVerticalWrite = () =>
+        {
+            reentrantInner.OnVerticalWrite = null;
+            reentrantScroller.OnSelected(callbackSelected);
+        };
+        reentrantScroller.OnSelected(reentrantSelected);
+        Check(reentrantInner.VerticalWrites == 1 && reentrantOuter.VerticalWrites == 1,
+            "Selection callbacks raised while scrolling must not recursively scroll nested panels.");
+
         selectedRect.SetCorners(new Vector3(70, 0), new Vector3(90, 20));
         selectedTransform.parent = new Transform { Scroll = new ScrollRect(
             new Rect(new Vector3(-50, -50), new Vector3(50, 50)),
@@ -63,10 +86,11 @@ internal static class NestedScrollToSelectionTests
         private float horizontalPosition = 0.5f;
         public int VerticalWrites;
         public int HorizontalWrites;
+        public Action? OnVerticalWrite;
         public float verticalNormalizedPosition
         {
             get => verticalPosition;
-            set { verticalPosition = value; VerticalWrites++; }
+            set { verticalPosition = value; VerticalWrites++; OnVerticalWrite?.Invoke(); }
         }
         public float horizontalNormalizedPosition
         {
