@@ -13,9 +13,9 @@ internal sealed class ControllerActionRuntime
         this.contexts = contexts ?? ControllerInputContextRouter.Shared;
     }
 
-    internal void Tick()
+    internal void Tick(bool allowDispatch = true)
     {
-        registry.SetActiveContext(contexts.ActiveContext);
+        registry.SetActiveContext(allowDispatch ? contexts.ActiveContext : null);
         registry.Tick();
     }
 }

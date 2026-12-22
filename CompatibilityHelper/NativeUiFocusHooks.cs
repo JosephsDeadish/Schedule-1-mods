@@ -22,6 +22,7 @@ internal static class NativeUiFocusHooks
     private static IDisposable? uiContextScope;
     private static bool installFailed;
     private static bool hooksInstalled;
+    private static bool enabled;
     private static bool warningLogged;
     private static Action<string>? logger;
 
@@ -37,6 +38,7 @@ internal static class NativeUiFocusHooks
 
     internal static void Update(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
+        enabled = true;
         logger = warningLogger;
         if (installFailed || hooksInstalled)
             return;
@@ -69,6 +71,15 @@ internal static class NativeUiFocusHooks
         }
     }
 
+    internal static void SetEnabled(bool value)
+    {
+        if (enabled == value)
+            return;
+        enabled = value;
+        if (!enabled)
+            Reset();
+    }
+
     internal static void Reset()
     {
         ClearActiveScreen(abandonFocus: true);
@@ -76,6 +87,8 @@ internal static class NativeUiFocusHooks
 
     private static void PanelSelectionPostfix(object __instance)
     {
+        if (!enabled)
+            return;
         try
         {
             object? selected = Read(__instance, "IsSelected");
@@ -216,6 +229,8 @@ internal static class NativeUiFocusHooks
 
     private static void ScreenDisabledPostfix(object __instance)
     {
+        if (!enabled)
+            return;
         if (Same(activeScreen, __instance))
             ClearActiveScreen(abandonFocus: true);
     }

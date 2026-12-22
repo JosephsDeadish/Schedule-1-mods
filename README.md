@@ -90,10 +90,14 @@ The legacy `StabilitySafeMode` key and legacy feature names are intentionally
 ignored. All recovery-prefixed feature toggles are the only opt-in keys for
 repaired experimental behavior.
 
-The shared controller action registry is now ticked by S1CORE's main-thread
-update. Actions run only in their registered active context. Opt-in executable
+The shared controller action registry can be enabled by
+`RecoveryControllerActionRegistry`; it is polled by S1CORE's main-thread update
+only while phone/UI context tracking is available. Actions run only in their
+registered active context. Opt-in executable
 adapters currently provided are `RecoveryChassisHornController`,
 `RecoveryChassisHazardLightsController`, and `RecoverySimpleCallController`.
+These adapters also require phone/UI context tracking; they fail closed if the
+lifecycle hooks cannot be installed.
 Their default Gamepad controls are respectively `buttonNorth`, `buttonWest`,
 and `buttonSouth`, configurable with `RecoveryChassisHornButton`,
 `RecoveryChassisHazardLightsButton`, and `RecoverySimpleCallButton`. The
@@ -114,6 +118,7 @@ safe mode is entered.
 | `RecoveryChassisHornController` | `false` | Chassis horn action, gated to gameplay and valid local-driver state. |
 | `RecoveryChassisHazardLightsController` | `false` | Chassis hazard indicator action, gated to gameplay and valid local-driver state. |
 | `RecoverySimpleCallController` | `false` | SimpleCall dealer-call action when its public API is present and validated. |
+| `RecoveryControllerActionRegistry` | `false` | Polls callbacks registered with the shared controller action registry. |
 | `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
 | `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |
 | `RecoveryDisableVSyncForFrameRateCap` | `false` | Temporarily disables VSync only while the cap is applied. |

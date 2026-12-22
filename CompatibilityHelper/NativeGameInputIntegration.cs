@@ -19,6 +19,7 @@ internal static class NativeGameInputIntegration
     private static bool axesResolved;
     private static bool axesWarningLogged;
     private static bool actionsWarningLogged;
+    private static bool enabled;
     private static Type? attemptedGameInputType;
     private static string? previousOwnedContext;
     private static Action<string>? logger;
@@ -43,6 +44,7 @@ internal static class NativeGameInputIntegration
 
     internal static void Update(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
+        enabled = true;
         logger = warningLogger;
         Type? gameInput = GameInputType.Value;
         if (gameInput == null || attemptedGameInputType == gameInput)
@@ -56,6 +58,8 @@ internal static class NativeGameInputIntegration
         foreach ((string name, string[] parameters) in GameplayCallbacks)
             TryPatchGameplayCallback(harmony, gameInput, name, parameters);
     }
+
+    internal static void SetEnabled(bool value) => enabled = value;
 
     internal static void ClearGameplayAxes()
     {
@@ -76,7 +80,7 @@ internal static class NativeGameInputIntegration
     }
 
     internal static bool ShouldSuppressGameplayAction()
-        => ControllerInputContextRouter.Shared.SuppressesNativeGameplayInput;
+        => enabled && ControllerInputContextRouter.Shared.SuppressesNativeGameplayInput;
 
     internal static bool TryGetVerifiedAxisClearTransition(out bool shouldClear)
     {

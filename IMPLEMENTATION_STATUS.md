@@ -1,37 +1,38 @@
 # S1CORE implementation status
 
-## Stability recovery — current build
+## Recovery and functional implementation status
 
-This section supersedes historical implementation claims below. The recovery
-build has **not** been tested in Schedule I; normal gameplay, phone navigation,
-rendering and performance are not claimed fixed.
+`EmergencySafeMode` defaults to `true`, prevents optional runtime work and
+unpatches S1CORE Harmony hooks when activated. Repaired experimental features
+are independently default-off. Legacy `StabilitySafeMode` and legacy feature
+booleans are ignored. Successful builds and synthetic tests below do not
+constitute in-game validation.
 
-- **Default-on master safe mode:** `EmergencySafeMode` prevents optional update
-  work and installs no S1CORE runtime Harmony hooks. New `Recovery`-prefixed
-  booleans default off and do not inherit old settings. Entering safe mode
-  while running stops further optional updates, removes S1CORE-owned Harmony
-  hooks, and attempts conditional state restoration; leaving it requires a
-  restart. Cleanup errors are logged and require a restart.
-- **Unavailable even outside safe mode:** native GameInput and UIScreen
-  integration, phone lifecycle/selection/home hooks, body/held-item/camera
-  changes, impact guard, vehicle diagnostics, controller action adapters,
-  expansion markers and third-party profiler are disconnected from runtime.
-  Their historical preference values cannot reactivate them. The old code is
-  retained for investigation; this is a disablement, not a functional repair.
-- **Still opt-in outside safe mode:** FPS/VSync controls, S1CORE-only update
-  profiling, frame/memory/scene/stall diagnostics, and experimental phone
-  scrolling. README lists every current preference and its default. Explicit
-  menu reports are on-demand only. MelonPreferences.cfg is the keyboard- and
-  controller-independent configuration fallback.
-- **Phone diagnosis:** exported `HomeScreen.uiPanel` is declared as `UIPanel`;
-  `UIContentPanel` derives from `UIPanel`. The export and log do not prove the
-  concrete native object type or whether a managed base wrapper needs an
-  IL2CPP cast. The home interception is disconnected, not "fixed"; the game
-  and Sideload/PhoneScroll/Reflash/Mod Manager retain their own hooks.
-- **Exception handling:** the disabled held-item helper now attempts rollback
-  on partial application and reports a reflection invocation's underlying
-  exception. A same-value change by another owner cannot be distinguished,
-  and camera offset/body visibility are not claimed safe.
+| Area | Status | Runtime entry point / configuration | Automated evidence / limits |
+|---|---|---|---|
+| Recovery gate | Implemented and runtime-connected | `CompatibilityHelperMod.OnUpdate` / `EmergencySafeMode` | Recovery mode tests; no game-session test |
+| Shared controller actions | Implemented and runtime-connected, opt-in | `ControllerActionRuntime.Tick` from `UpdateCore`; `RecoveryControllerActionRegistry`; phone/UI tracking must initialize | Runtime-bridge tests exercise press dispatch/context changes and fail-closed routing; external mods must register callbacks |
+| Chassis horn | Implemented, opt-in adapter | `ChassisControllerHorn.Tick`; `RecoveryChassisHornController`, configurable `RecoveryChassisHornButton` | Public API checked against bundled Chassis 1.15.2 metadata; other versions and in-game operation unverified |
+| Chassis hazard indicators | Implemented, opt-in adapter | `ChassisControllerHazardLights.Tick`; `RecoveryChassisHazardLightsController`, configurable `RecoveryChassisHazardLightsButton` | Public API checked against bundled Chassis 1.15.2 metadata; other versions and in-game operation unverified |
+| SimpleCall | Implemented, opt-in adapter | `SimpleCallController.Tick`; `RecoverySimpleCallController`, configurable `RecoverySimpleCallButton` | Public method signature is validated at runtime; compatible mod version not established |
+| Native GameInput routing | Experimental, runtime-connected | `NativeGameInputIntegration.Update`; `RecoveryNativeGameInput` | Routing policy tests cover recognized/unknown contexts and transition clears; real input pass-through not validated in game |
+| Native UI focus | Experimental, runtime-connected | `NativeUiFocusHooks.Update`; `RecoveryNativeUiInput` | Focus helper tests; real UIScreen lifecycle not validated |
+| Phone home navigation | Experimental, runtime-connected | `PhoneHomeNavigationHooks.Update`; `RecoveryPhoneNavigation` | Synthetic UIPanel and dynamic icon tests; exact live IL2CPP type behavior not validated |
+| First-person renderer/body view | Experimental, runtime-connected | `LocalHeldItemVisibility.Tick` and `OnFootBodyViewController.Tick`; `RecoveryFirstPersonRendering` | Ownership/rollback unit tests; camera-specific visibility, duplicate weapons and multiplayer not validated |
+| Nested UI selection | Implemented, experimental hook | `NestedScrollToSelection.OnSelected`; installed with phone UI tracking | Tests include re-entry during scroll writes; runtime behavior unverified |
+| Chassis 1.15.2 API | Automatically tested only by unit policy tests and metadata match | Horn and indicator adapters above | The API export identifies Chassis 1.15.2; other mods/versions are not claimed compatible |
+| Stutter/performance optimization | Blocked / not implemented in this milestone | Existing cooperative executor is used only for on-demand diagnostics; no gameplay optimization consumer added | No performance measurements or runtime gain claimed |
+| NPC cloning, Based/Personnel, MapExpansions, Fortify/House Builder, vehicle initialization, combat self-hit | Not implemented | Required mod source/API evidence and confirmed root causes are not available in this repository | Existing log evidence does not establish a safe behavior-changing repair |
+| Graphics profiles, radial menu, broad third-party adapters | Not implemented | No runtime implementation in this milestone | Not inferred from mod detection |
+
+README documents a one-toggle-at-a-time testing sequence and exact
+`MelonPreferences.cfg` settings. Keep `EmergencySafeMode = true` except during
+an intentional test of one feature.
+
+The detailed historical notes below may describe integrations that were
+previously disabled or are only partially wired. The status matrix above is
+the current implementation snapshot; all live behavior still requires
+Schedule I 0.4.7f12 runtime verification.
 - **Updated issue #2 log:** 5,936 lines; 31 reported recovered stalls total
   78,784 ms, longest 14,391 ms, including loading intervals. A 597 ms interval
   near the profiler's 256-callback limit is correlation only. Profiling cost
@@ -53,28 +54,6 @@ This checklist is a handoff, not a completion claim. “Implemented” means cod
 exists; it does not mean the feature has been verified in Schedule I. Current
 source baseline begins at `f393b68`; later scoped improvements are tracked
 below.
-
-## Repaired experimental integrations
-
-- Native input routing now uses a positive-ownership policy. `phone`, `ui`,
-  `modal`, `menu`, and `inventory` are recognized owned contexts; unknown,
-  stale, vehicle and gameplay contexts pass through. Axis clearing occurs only
-  on owned-context transitions, not every callback.
-- Phone home navigation validates the exported `UIPanel` base type and patches
-  the native `Navigate(Vector2)` API when available. Selection continues to use
-  `SelectSelectable` and `ScrollToCurrentSelectedSelectable`; dynamic icon
-  discovery remains scoped to the live home panel.
-- Held-item visibility tracks each renderer's original enabled state and
-  restores only S1CORE-owned values that have not changed externally.
-- Four independent recovery toggles are default-off:
-  `RecoveryNativeGameInput`, `RecoveryNativeUiInput`,
-  `RecoveryPhoneNavigation`, and `RecoveryFirstPersonRendering`.
-- `EmergencySafeMode` remains the master gate and disables every toggle.
-  Legacy `StabilitySafeMode` and legacy feature names do not migrate.
-
-These repairs still require in-game verification. Successful synthetic tests
-and compilation do not prove IL2CPP object lifetimes, native input pass-through,
-phone navigation, or camera/renderer behavior.
 
 ## Build and dependencies
 
@@ -163,14 +142,14 @@ production project.
   `HomeScreen.SetCanvasActive`, assigns the home icon `ScrollRect` to the
   game's `UIPanel.scrollRect` when vacant, and makes Sideload icon outlines
   maskable. Its `HomeScreenPatch` supports late app registration/removal.
-- [x] **Experimental, opt-in:** a home-screen `UIContentPanel.Navigate` hook
+- [x] **Experimental, opt-in:** a home-screen `UIPanel.Navigate(Vector2)` hook
   uses current icon positions, registers eligible unowned `UISelectable`
   components, and requests native scroll-to-selection. It checks for newly
   added, removed, disabled, reordered, or moved icons on navigation and rebuilds
   a cached directional graph only when that snapshot changes. A deterministic
   sibling-order fallback avoids dead ends when no geometric neighbor exists.
-  The hook validates `HomeScreen.SetCanvasActive(bool)` and the
-  `UIContentPanel.Navigate(Vector2)` override before installation, and leaves
+  The   hook validates `HomeScreen.SetCanvasActive(bool)` and the declared
+  `UIPanel.Navigate(Vector2)` API before installation, and leaves
   other panels to the game. Enable **Phone home navigation repair
   (experimental)** and reopen the phone.
 - [x] **Implemented, limited scope:** `PhoneHomeNavigation` remembers the
@@ -192,16 +171,15 @@ production project.
 - [x] **Partial input routing:** Harmony postfixes track
   `HomeScreen.SetIsOpen(bool)` and `AppsCanvas.SetIsOpen(bool)`. While either
   canvas is open, S1CORE switches `ControllerActionRegistry` to the phone
-  context and gates its SimpleCall and Chassis horn/hazard adapters; these
-  adapters resume when both canvases close.
-- [x] **Implemented, limited and runtime-unverified:** exact-signature
-  `GameInput` hooks suppress native movement/camera/vehicle axis callbacks and
-  selected jump, sprint, attack, interact, reload, crouch, vehicle, and
-  skateboard handlers outside the `gameplay` input context. Motion, camera,
-  and vehicle axes are cleared on phone/UI context transitions and whenever a
-  suppressed axis callback arrives. Shared `GetButton*` queries and dedicated
-  UI navigation, submit, scroll, and map handlers remain native. No global
-  Unity input filtering or `PlayerInput` disable is used.
+  context through `PhoneUiInputContext.UpdateContextTracking`; the shared
+  `ControllerActionRuntime` dispatches registered context actions on the main
+  thread. The three bundled opt-in adapters use `buttonNorth`/`buttonWest`/
+  `buttonSouth` defaults and context/typing guards.
+- [x] **Experimental, limited and runtime-unverified:** exact-signature
+  `GameInput` hooks use an allowlist of positively owned interface contexts.
+  Unknown, stale, vehicle, and gameplay contexts pass through. Axis callbacks
+  do not repeatedly clear state; transition clears occur only when ownership
+  changes. No global Unity input filtering or `PlayerInput` disable is used.
 - [ ] **Not implemented:** construction, drone, arbitrary third-party mod
   input suppression, action-map-level reconciliation, or automatic restoration
   of prior nonzero axis values. The native integration is signature-checked

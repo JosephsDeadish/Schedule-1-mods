@@ -40,6 +40,19 @@ internal static class ControllerActionRuntimeTests
         runtime.Tick();
         Check(calls == 2 && registry.ActiveContext == "unknown-context",
             "Unknown contexts must not accidentally dispatch gameplay actions.");
+
+        contexts.Reset();
+        pressed = false;
+        runtime.Tick();
+        pressed = true;
+        runtime.Tick(allowDispatch: false);
+        Check(calls == 2 && registry.ActiveContext == null,
+            "Unavailable UI ownership must fail closed instead of dispatching controller actions.");
+        pressed = false;
+        runtime.Tick();
+        pressed = true;
+        runtime.Tick();
+        Check(calls == 3, "Controller action dispatch must recover after context ownership is validated.");
         Console.WriteLine("Controller action runtime checks passed.");
     }
 

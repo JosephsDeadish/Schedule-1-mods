@@ -31,6 +31,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> chassisHornEnabled = null!;
     private MelonPreferences_Entry<bool> chassisHazardLightsEnabled = null!;
     private MelonPreferences_Entry<bool> simpleCallEnabled = null!;
+    private MelonPreferences_Entry<bool> controllerActionRegistryEnabled = null!;
     private MelonPreferences_Entry<string> chassisHornButton = null!;
     private MelonPreferences_Entry<string> chassisHazardLightsButton = null!;
     private MelonPreferences_Entry<string> simpleCallButton = null!;
@@ -109,6 +110,9 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Chassis controller hazard lights", "Adds a gamepad action to toggle the Chassis hazard indicators.");
         simpleCallEnabled = CreatePreference(preferences, legacyPreferences, "SimpleCallController", false,
             "SimpleCall controller action", "Adds a gamepad action for the verified SimpleCall dealer-call API when available.");
+        controllerActionRegistryEnabled = CreatePreference(preferences, legacyPreferences,
+            "ControllerActionRegistry", false,
+            "Enable shared controller actions", "Polls third-party actions registered with ControllerActionRegistry in the active context.");
         chassisHornButton = preferences.CreateEntry("RecoveryChassisHornButton", "buttonNorth",
             "Chassis horn Gamepad control", "Input System Gamepad control property name.");
         chassisHazardLightsButton = preferences.CreateEntry("RecoveryChassisHazardLightsButton", "buttonWest",
@@ -245,6 +249,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", chassisHornEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", chassisHazardLightsEnabled);
         SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", simpleCallEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Enable shared controller actions", controllerActionRegistryEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
@@ -308,6 +313,8 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
 
+        NativeGameInputIntegration.SetEnabled(nativeGameInput.Value);
+        NativeUiFocusHooks.SetEnabled(nativeUiInput.Value);
         if (nativeGameInput.Value)
         {
             try
@@ -341,18 +348,15 @@ public sealed class CompatibilityHelperMod : MelonMod
             }
         }
 
-        if (phoneNavigation.Value)
+        try
         {
-            try
-            {
-                PhoneHomeNavigationHooks.Update(HarmonyInstance, true,
-                    message => LoggerInstance.Warning(message));
-            }
-            catch (Exception ex)
-            {
-                LoggerInstance.Warning($"Phone navigation repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); native navigation remains active.");
-                phoneNavigation.Value = false;
-            }
+            PhoneHomeNavigationHooks.Update(HarmonyInstance, phoneNavigation.Value,
+                message => LoggerInstance.Warning(message));
+        }
+        catch (Exception ex)
+        {
+            LoggerInstance.Warning($"Phone navigation repair stopped safely after an update error ({ex.GetType().Name}: {ex.Message}); native navigation remains active.");
+            phoneNavigation.Value = false;
         }
 
         if (firstPersonRendering.Value)
@@ -384,8 +388,21 @@ public sealed class CompatibilityHelperMod : MelonMod
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()
             : 0f;
-        controllerActionRuntime.Tick();
-        if ((chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value)
+        bool actionContextAvailable = true;
+        bool needsActionContext = nativeGameInput.Value || nativeUiInput.Value || phoneNavigation.Value
+            || controllerPhoneScrolling.Value || controllerActionRegistryEnabled.Value
+            || chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value;
+        {
+            actionContextAvailable = PhoneUiInputContext.UpdateContextTracking(HarmonyInstance,
+                message => LoggerInstance.Warning(message));
+        }
+        else
+        {
+            PhoneUiInputContext.DisableContextTracking();
+        }
+        controllerActionRuntime.Tick(controllerActionRegistryEnabled.Value && actionContextAvailable);
+        if (actionContextAvailable
+            && (chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value)
             && string.Equals(ControllerInputContextRouter.Shared.ActiveContext,
                 "gameplay", StringComparison.OrdinalIgnoreCase)
             && !IsGameInputTyping())
@@ -601,6 +618,7 @@ public sealed class CompatibilityHelperMod : MelonMod
         chassisHornEnabled.Value = false;
         chassisHazardLightsEnabled.Value = false;
         simpleCallEnabled.Value = false;
+        controllerActionRegistryEnabled.Value = false;
         void Cleanup(string operation, Action action)
         {
             try { action(); }
