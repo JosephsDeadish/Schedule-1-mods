@@ -79,6 +79,7 @@ internal static class NestedScrollToSelectionTests
     private sealed class Rect
     {
         private Vector3 lowerLeft = new(0, 0), upperRight = new(0, 0);
+        public Rect rect => this;
         public float xMin => lowerLeft.x;
         public float xMax => upperRight.x;
         public float yMin => lowerLeft.y;

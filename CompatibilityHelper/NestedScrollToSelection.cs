@@ -48,9 +48,6 @@ internal sealed class NestedScrollToSelection
         object? content = Read(scroll, "content");
         if (viewport == null || content == null)
             return;
-        object? contentParent = Read(content, "parent");
-        if (contentParent == null)
-            return;
         Array selectedCorners = GetWorldCorners(selectedRect);
         Array contentCorners = GetWorldCorners(content);
         object[] localSelection = InverseCorners(viewport, selectedCorners);
