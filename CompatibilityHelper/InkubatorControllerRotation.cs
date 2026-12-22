@@ -27,6 +27,33 @@ internal static class InkubatorControllerRotation
 
     internal static void Configure(bool isEnabled) => enabled = isEnabled;
 
+    internal static bool IsAvailable()
+    {
+        try { return ResolveActionApi() && isOpenGetter?.Invoke(null, null) is true; }
+        catch { return false; }
+    }
+
+    internal static bool TryRotate(float degrees)
+    {
+        try
+        {
+            if (!float.IsFinite(degrees) || degrees == 0
+                || !ResolveActionApi() || isOpenGetter?.Invoke(null, null) is not true)
+                return false;
+            rotateAvatar!.Invoke(null, new object[] { degrees });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!warned)
+            {
+                warned = true;
+                logger?.Invoke($"Optional Inkubator preview rotation skipped after an API error ({ex.GetType().Name}).");
+            }
+            return false;
+        }
+    }
+
     internal static bool TryInstall(HarmonyLib.Harmony harmony, Action<string> warningLogger)
     {
         logger = warningLogger;
@@ -40,15 +67,8 @@ internal static class InkubatorControllerRotation
 
         try
         {
-            PropertyInfo isOpen = editorUi.GetProperty("IsOpen", PublicStatic)
-                ?? throw new MissingMemberException(editorUi.FullName, "IsOpen");
-            isOpenGetter = isOpen.GetMethod is { IsStatic: true, ReturnType: var resultType }
-                && resultType == typeof(bool)
-                    ? isOpen.GetMethod
-                    : throw new MissingMethodException(editorUi.FullName, "get_IsOpen()");
-            rotateAvatar = preview.GetMethod("RotateAvatar", PublicStatic, null,
-                new[] { typeof(float) }, null)
-                ?? throw new MissingMethodException(preview.FullName, "RotateAvatar(float)");
+            if (!ResolveActionApi())
+                throw new MissingMethodException(preview.FullName, "RotateAvatar(float)");
             Type? gamepad = GamepadType.Value;
             if (gamepad == null)
                 return false;
@@ -78,6 +98,22 @@ internal static class InkubatorControllerRotation
         }
 
         return installed;
+    }
+
+    private static bool ResolveActionApi()
+    {
+        if (isOpenGetter != null && rotateAvatar != null)
+            return true;
+        Type? editorUi = EditorUiType.Value;
+        Type? preview = PreviewType.Value;
+        if (editorUi == null || preview == null)
+            return false;
+        PropertyInfo? isOpen = editorUi.GetProperty("IsOpen", PublicStatic);
+        isOpenGetter = isOpen?.GetMethod is { IsStatic: true, ReturnType: var resultType }
+            && resultType == typeof(bool) ? isOpen.GetMethod : null;
+        rotateAvatar = preview.GetMethod("RotateAvatar", PublicStatic, null,
+            new[] { typeof(float) }, null);
+        return isOpenGetter != null && rotateAvatar != null;
     }
 
     private static void EditorTickPostfix()

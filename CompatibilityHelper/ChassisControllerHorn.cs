@@ -54,62 +54,70 @@ internal static class ChassisControllerHorn
             if (button == null || result.Accessors.WasPressedThisFrame.GetValue(button) is not true)
                 return;
 
-            Type? gameInputType = GameInputType.Value;
-            if (gameInputType == null
-                || OnFootBodyViewRuntime.ReadMember(gameInputType, null, "IsTyping", isStatic: true) is not false)
-                return;
-
-            Type? playerType = PlayerType.Value;
-            object? player = playerType == null
-                ? null
-                : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", isStatic: true);
-            if (player == null
-                || OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "IsLocalPlayer", false) is not true)
-                return;
-
-            object? networkVehicle = OnFootBodyViewRuntime.ReadMember(
-                player.GetType(), player, "CurrentVehicle", isStatic: false);
-            if (networkVehicle == null)
-                return;
-
-            MethodInfo? honk = HonkMethod.Value;
-            if (honk == null)
-            {
-                WarnOnce("Chassis controller horn skipped because the public ChassisApi.Honk signature was not recognized.");
-                return;
-            }
-
-            Type vehicleType = honk.GetParameters()[0].ParameterType;
-            object? vehicle = vehicleType.IsInstanceOfType(networkVehicle)
-                ? networkVehicle
-                : GetComponent(networkVehicle, vehicleType);
-            if (vehicle == null)
-                return;
-
-            bool isDriver = OnFootBodyViewRuntime.ReadMember(
-                vehicle.GetType(), vehicle, "LocalPlayerIsDriver", isStatic: false) is true;
-            object? vehicleState = OnFootBodyViewRuntime.ReadMember(
-                vehicle.GetType(), vehicle, "State", isStatic: false);
-            bool acceptsInput = vehicleState == null
-                || OnFootBodyViewRuntime.ReadMember(
-                    vehicleState.GetType(), vehicleState, "IsAcceptingInput", isStatic: false) is true;
-            if (!ChassisControllerHornPolicy.ShouldHonk(
-                    enabled,
-                    buttonPressedThisFrame: true,
-                    playerIsLocal: true,
-                    vehiclePresent: true,
-                    localPlayerIsDriver: isDriver,
-                    acceptsInput: acceptsInput,
-                    isTyping: false))
-                return;
-
-            honk.Invoke(null, new[] { vehicle, (object)false });
+            TryHonk(warningLogger);
         }
         catch (Exception ex)
         {
             WarnOnce($"Chassis controller horn stopped after an API check failed ({ex.GetType().Name}).");
         }
     }
+
+    internal static bool IsAvailable()
+    {
+        try
+        {
+            Type? playerType = PlayerType.Value;
+            object? player = playerType == null ? null
+                : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", isStatic: true);
+            object? vehicle = player == null ? null
+                : OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "CurrentVehicle", false);
+            return player != null && vehicle != null
+                && OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "IsLocalPlayer", false) is true
+                && !IsTyping();
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryHonk(Action<string> warningLogger)
+    {
+        logger = warningLogger;
+        try
+        {
+            if (!IsAvailable())
+                return false;
+            Type? playerType = PlayerType.Value;
+            object? player = playerType == null ? null
+                : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", true);
+            object? networkVehicle = player == null ? null
+                : OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "CurrentVehicle", false);
+            MethodInfo? honk = HonkMethod.Value;
+            if (networkVehicle == null || honk == null)
+                return false;
+            Type vehicleType = honk.GetParameters()[0].ParameterType;
+            object? vehicle = vehicleType.IsInstanceOfType(networkVehicle)
+                ? networkVehicle : GetComponent(networkVehicle, vehicleType);
+            if (vehicle == null)
+                return false;
+            object? state = OnFootBodyViewRuntime.ReadMember(vehicle.GetType(), vehicle, "State", false);
+            bool acceptsInput = state == null
+                || OnFootBodyViewRuntime.ReadMember(state.GetType(), state, "IsAcceptingInput", false) is true;
+            if (!ChassisControllerHornPolicy.ShouldHonk(true, true, true, true,
+                    OnFootBodyViewRuntime.ReadMember(vehicle.GetType(), vehicle, "LocalPlayerIsDriver", false) is true,
+                    acceptsInput, false))
+                return false;
+            honk.Invoke(null, new[] { vehicle, (object)false });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            WarnOnce($"Chassis controller horn stopped after an API check failed ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    private static bool IsTyping()
+        => GameInputType.Value == null
+            || OnFootBodyViewRuntime.ReadMember(GameInputType.Value, null, "IsTyping", true) is not false;
 
     private static MethodInfo? FindHonkMethod()
     {

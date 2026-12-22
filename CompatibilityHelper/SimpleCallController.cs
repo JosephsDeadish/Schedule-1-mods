@@ -74,14 +74,38 @@ internal static class SimpleCallController
                     isTyping: false))
                 return false;
 
-            MethodInfo? callDealer = DealerCallMethod.Value;
-            if (callDealer == null)
-            {
-                WarnOnce("SimpleCall controller action skipped because its public CallDealerToPlayer API was not recognized.");
-                return false;
-            }
+            return TryCall(warningLogger);
+        }
+        catch (Exception ex)
+        {
+            WarnOnce($"SimpleCall controller action stopped after an API check failed ({ex.GetType().Name}).");
+            return false;
+        }
+    }
 
-            callDealer.Invoke(null, null);
+    internal static bool IsAvailable()
+    {
+        try
+        {
+            Type? input = GameInputType.Value;
+            object? button = GameObjectFindMethod.Value?.Invoke(null, new object[] { ButtonObjectName });
+            return input != null
+                && OnFootBodyViewRuntime.ReadMember(input, null, "IsTyping", true) is false
+                && button != null
+                && OnFootBodyViewRuntime.ReadMember(button.GetType(), button, "activeInHierarchy", false) is true
+                && DealerCallMethod.Value != null;
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryCall(Action<string> warningLogger)
+    {
+        logger = warningLogger;
+        try
+        {
+            if (!IsAvailable())
+                return false;
+            DealerCallMethod.Value!.Invoke(null, null);
             return true;
         }
         catch (Exception ex)

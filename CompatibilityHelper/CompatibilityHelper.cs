@@ -32,6 +32,14 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> chassisHazardLightsEnabled = null!;
     private MelonPreferences_Entry<bool> simpleCallEnabled = null!;
     private MelonPreferences_Entry<bool> controllerActionRegistryEnabled = null!;
+    private MelonPreferences_Entry<bool> controllerRadialMenuEnabled = null!;
+    private MelonPreferences_Entry<string> controllerRadialMenuButton = null!;
+    private MelonPreferences_Entry<float> controllerRadialMenuDeadzone = null!;
+    private MelonPreferences_Entry<bool> controllerVirtualCursorEnabled = null!;
+    private MelonPreferences_Entry<float> controllerVirtualCursorSpeed = null!;
+    private MelonPreferences_Entry<float> controllerVirtualCursorDeadzone = null!;
+    private MelonPreferences_Entry<float> controllerVirtualCursorAcceleration = null!;
+    private MelonPreferences_Entry<bool> inkubatorControllerEnabled = null!;
     private MelonPreferences_Entry<string> chassisHornButton = null!;
     private MelonPreferences_Entry<string> chassisHazardLightsButton = null!;
     private MelonPreferences_Entry<string> simpleCallButton = null!;
@@ -83,6 +91,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     private LocalHeldItemVisibility? localHeldItemVisibility;
     private MainThreadStallWatchdog? mainThreadStallWatchdog;
     private MainThreadWorkScheduler? workScheduler;
+    private ControllerRadialMenu? controllerRadialMenu;
+    private ControllerVirtualCursor? controllerVirtualCursor;
+    private readonly List<IDisposable> radialActionRegistrations = new();
+    private bool actionContextAvailableThisUpdate;
     private string currentScene = "unknown";
     private MelonPreferences_Entry<int> schedulerBudgetMilliseconds = null!;
     private readonly HashSet<ControllerInputFinding> controllerInputFindings = new();
@@ -95,7 +107,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
         stabilitySafeMode = preferences.CreateEntry(PreferenceMigration.SafeModeIdentifier, true,
-            "Stability safe mode", "Disables optional S1CORE behavior. Restart after turning it off.");
+            "Emergency safe mode", "Disables optional S1CORE behavior. Restart after turning it off.");
         recoveryMode = new RecoveryModeGate(stabilitySafeMode.Value);
         nativeGameInput = CreatePreference(preferences, legacyPreferences, "NativeGameInput", false,
             "Experimental native GameInput repair", "Repairs recognized native GameInput interface ownership only.");
@@ -114,6 +126,25 @@ public sealed class CompatibilityHelperMod : MelonMod
         controllerActionRegistryEnabled = CreatePreference(preferences, legacyPreferences,
             "ControllerActionRegistry", false,
             "Enable shared controller actions", "Polls third-party actions registered with ControllerActionRegistry in the active context.");
+        controllerRadialMenuEnabled = CreatePreference(preferences, legacyPreferences,
+            "ControllerRadialMenu", false,
+            "Controller radial action menu", "Opens a visible radial menu for registered actions; verified native gameplay handlers are suppressed while it owns input.");
+        controllerRadialMenuButton = preferences.CreateEntry("ControllerRadialMenuButton", "buttonNorth",
+            "Radial menu opening button", "Gamepad control property name; F4 also opens the menu.");
+        controllerRadialMenuDeadzone = preferences.CreateEntry("ControllerRadialMenuDeadzone", 0.35f,
+            "Radial menu stick deadzone", "Analog-stick magnitude from 0.1 to 0.9.");
+        controllerVirtualCursorEnabled = CreatePreference(preferences, legacyPreferences,
+            "ControllerVirtualCursor", false,
+            "Controller virtual cursor", "Use a software virtual mouse through the active Unity Input System UI module in non-gameplay input contexts.");
+        controllerVirtualCursorSpeed = preferences.CreateEntry("ControllerVirtualCursorSpeed", 900f,
+            "Virtual cursor speed", "Base movement speed in pixels per second.");
+        controllerVirtualCursorDeadzone = preferences.CreateEntry("ControllerVirtualCursorDeadzone", 0.2f,
+            "Virtual cursor deadzone", "Analog-stick magnitude from 0.1 to 0.9.");
+        controllerVirtualCursorAcceleration = preferences.CreateEntry("ControllerVirtualCursorAcceleration", 1f,
+            "Virtual cursor acceleration", "Additional speed multiplier at full stick deflection, from 0 to 4.");
+        inkubatorControllerEnabled = CreatePreference(preferences, legacyPreferences,
+            "InkubatorControllerRotation", false,
+            "Inkubator controller rotation", "Adds radial actions that rotate Inkubator's open tattoo preview using its public RotateAvatar(float) handler.");
         schedulerBudgetMilliseconds = preferences.CreateEntry("RecoveryWorkSchedulerBudgetMs", 2,
             "Cooperative work budget (ms)", "Main-thread budget for deferred optional maintenance; clamped to 1–8 ms.");
         chassisHornButton = preferences.CreateEntry("RecoveryChassisHornButton", "buttonNorth",
@@ -165,13 +196,16 @@ public sealed class CompatibilityHelperMod : MelonMod
             }
         }
         else
-            LoggerInstance.Msg($"Stability safe mode is active: optional behavior and patches are disabled. Edit S1CORE.{PreferenceMigration.SafeModeIdentifier} in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
+            LoggerInstance.Msg($"Emergency safe mode is active: optional behavior and patches are disabled. Edit S1CORE.{PreferenceMigration.SafeModeIdentifier} in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
     }
 
     private void InitializeOptionalRuntime()
     {
         workScheduler = new MainThreadWorkScheduler(
             ex => LoggerInstance.Warning($"Deferred maintenance work failed: {ex.GetType().Name}: {ex.Message}"));
+        controllerRadialMenu = new ControllerRadialMenu(message => LoggerInstance.Warning(message));
+        controllerVirtualCursor = new ControllerVirtualCursor(message => LoggerInstance.Warning(message));
+        RegisterRadialActions();
         ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
         ControllerActionRegistry.Shared.SetActivityReporter(
             activity => mainThreadStallWatchdog?.SetActivity(activity));
@@ -192,6 +226,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             setFrameRate = (Action<int>)targetFrameRate.SetMethod!.CreateDelegate(typeof(Action<int>));
             frameRateCap = new FrameRateCapController(getFrameRate, setFrameRate);
         }
+
         catch (Exception ex)
         {
             LoggerInstance.Warning($"Unity frame-rate cap unavailable: {ex.Message}");
@@ -222,6 +257,47 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
     }
 
+    private void RegisterRadialActions()
+    {
+        ControllerActionRegistry registry = ControllerActionRegistry.Shared;
+        Action<string> warn = message => LoggerInstance.Warning(message);
+        radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "Chassis horn", static () => false,
+            () => ChassisControllerHorn.TryHonk(warn),
+            label: "Honk", category: "Vehicle", glyph: "HORN",
+            isAvailable: () => chassisHornEnabled.Value && ChassisControllerHorn.IsAvailable()));
+        radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "Chassis hazard lights", static () => false,
+            () => ChassisControllerHazardLights.TryToggle(warn),
+            label: "Hazards", category: "Vehicle", glyph: "HAZ",
+            isAvailable: () => chassisHazardLightsEnabled.Value && ChassisControllerHazardLights.IsAvailable()));
+        radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "SimpleCall dealer", static () => false,
+            () => SimpleCallController.TryCall(warn),
+            label: "Call dealer", category: "Utility", glyph: "CALL",
+            isAvailable: () => simpleCallEnabled.Value && SimpleCallController.IsAvailable()));
+        radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "Inkubator rotate left", static () => false,
+            () => InkubatorControllerRotation.TryRotate(-15f),
+            label: "Rotate left", category: "Inkubator", glyph: "L",
+            isAvailable: () => inkubatorControllerEnabled.Value && InkubatorControllerRotation.IsAvailable()));
+        radialActionRegistrations.Add(registry.Register(
+            "S1CORE", "gameplay", "Inkubator rotate right", static () => false,
+            () => InkubatorControllerRotation.TryRotate(15f),
+            label: "Rotate right", category: "Inkubator", glyph: "R",
+            isAvailable: () => inkubatorControllerEnabled.Value && InkubatorControllerRotation.IsAvailable()));
+    }
+
+    public override void OnGUI()
+    {
+        if (runtimeInitialized && recoveryMode?.IsActive == true
+            && stabilitySafeMode.Value == false && controllerRadialMenuEnabled.Value)
+            controllerRadialMenu?.Draw();
+        if (runtimeInitialized && recoveryMode?.IsActive == true
+            && stabilitySafeMode.Value == false && controllerVirtualCursorEnabled.Value)
+            controllerVirtualCursor?.Draw();
+    }
+
     private static MelonPreferences_Entry<T> CreatePreference<T>(
         MelonPreferences_Category preferences,
         MelonPreferences_Category legacyPreferences,
@@ -242,7 +318,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RegisterSettingsMenu()
     {
-        SettingsMenuIntegration.Toggle(ModName, "Stability safe mode (restart to disable)", stabilitySafeMode);
+        SettingsMenuIntegration.Toggle(ModName, "Emergency safe mode (restart to disable)", stabilitySafeMode);
         SettingsMenuIntegration.Toggle(ModName, "Experimental native GameInput repair", nativeGameInput);
         SettingsMenuIntegration.Toggle(ModName, "Experimental native UI input repair", nativeUiInput);
         SettingsMenuIntegration.Toggle(ModName, "Experimental phone navigation repair", phoneNavigation);
@@ -250,6 +326,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", chassisHornEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", chassisHazardLightsEnabled);
         SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", simpleCallEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Controller radial action menu", controllerRadialMenuEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Controller virtual cursor", controllerVirtualCursorEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Inkubator controller rotation", inkubatorControllerEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Enable shared controller actions", controllerActionRegistryEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
@@ -298,6 +377,12 @@ public sealed class CompatibilityHelperMod : MelonMod
         try
         {
             UpdateCore();
+            controllerRadialMenu?.Tick(controllerRadialMenuEnabled.Value,
+                actionContextAvailableThisUpdate, controllerRadialMenuButton.Value,
+                controllerRadialMenuDeadzone.Value);
+            controllerVirtualCursor?.Tick(controllerVirtualCursorEnabled.Value,
+                controllerVirtualCursorSpeed.Value, controllerVirtualCursorDeadzone.Value,
+                controllerVirtualCursorAcceleration.Value);
             mainThreadStallWatchdog?.SetActivity("S1CORE Harmony diagnostics");
             workScheduler?.Tick(TimeSpan.FromMilliseconds(
                     Math.Clamp(schedulerBudgetMilliseconds.Value, 1, 8)),
@@ -315,9 +400,10 @@ public sealed class CompatibilityHelperMod : MelonMod
     {
         managedMemoryDiagnostics.Update(monitorManagedMemory.Value);
 
-        NativeGameInputIntegration.SetEnabled(nativeGameInput.Value);
+        bool menuInputRouting = controllerRadialMenuEnabled.Value || controllerVirtualCursorEnabled.Value;
+        NativeGameInputIntegration.SetEnabled(nativeGameInput.Value || menuInputRouting);
         NativeUiFocusHooks.SetEnabled(nativeUiInput.Value);
-        if (nativeGameInput.Value)
+        if (nativeGameInput.Value || menuInputRouting)
         {
             try
             {
@@ -392,6 +478,7 @@ public sealed class CompatibilityHelperMod : MelonMod
             : 0f;
         bool needsActionContext = nativeGameInput.Value || nativeUiInput.Value || phoneNavigation.Value
             || controllerPhoneScrolling.Value || controllerActionRegistryEnabled.Value
+            || controllerRadialMenuEnabled.Value || controllerVirtualCursorEnabled.Value
             || chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value;
         bool actionContextAvailable = false;
         if (needsActionContext)
@@ -403,7 +490,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             PhoneUiInputContext.DisableContextTracking();
         }
-        controllerActionRuntime.Tick(controllerActionRegistryEnabled.Value && actionContextAvailable);
+        actionContextAvailableThisUpdate = actionContextAvailable;
+        controllerActionRuntime.Tick(
+            (controllerActionRegistryEnabled.Value || controllerRadialMenuEnabled.Value)
+            && actionContextAvailable);
         if (actionContextAvailable
             && (chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value)
             && string.Equals(ControllerInputContextRouter.Shared.ActiveContext,
@@ -614,6 +704,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     private void EnterSafeMode()
     {
+        controllerRadialMenu?.Close();
+        controllerVirtualCursor?.Shutdown();
         nativeGameInput.Value = false;
         nativeUiInput.Value = false;
         phoneNavigation.Value = false;
@@ -656,12 +748,17 @@ public sealed class CompatibilityHelperMod : MelonMod
             mainThreadStallWatchdog?.Dispose();
             mainThreadStallWatchdog = null;
         });
-        LoggerInstance.Msg("Stability safe mode activated. Restart is required to enable optional features again.");
+        LoggerInstance.Msg("Emergency safe mode activated. Restart is required to enable optional features again.");
     }
 
     public override void OnDeinitializeMelon()
     {
         runtimeInitialized = false;
+        controllerRadialMenu?.Close();
+        controllerVirtualCursor?.Shutdown();
+        foreach (IDisposable registration in radialActionRegistrations)
+            registration.Dispose();
+        radialActionRegistrations.Clear();
         if (recoveryMode?.IsActive != true)
             return;
 
@@ -684,6 +781,8 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+        controllerRadialMenu?.Close();
+        controllerVirtualCursor?.Shutdown();
         if (recoveryMode?.IsActive != true || stabilitySafeMode.Value)
             return;
         if (!string.Equals(currentScene, sceneName, StringComparison.Ordinal))

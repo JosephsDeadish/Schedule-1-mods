@@ -166,6 +166,24 @@ internal static class ControllerActionRegistryTests
         reconnectPressed = true;
         reconnectRegistry.Tick(0.01f);
         Check(reconnectCalls == 2, "A fresh press after reconnect should dispatch normally.");
+
+        var menuRegistry = new ControllerActionRegistry();
+        bool menuAvailable = false;
+        int menuInvocations = 0;
+        using IDisposable menuAction = menuRegistry.Register("Menu fixture", "gameplay", "Toggle",
+            static () => false, () => menuInvocations++, label: "Toggle light",
+            category: "Building", glyph: "X", isAvailable: () => menuAvailable);
+        ControllerMenuAction menuEntry = menuRegistry.GetMenuActions("gameplay").Single();
+        Check(menuEntry.Label == "Toggle light" && menuEntry.Category == "Building"
+            && menuEntry.Glyph == "X" && !menuEntry.IsAvailable,
+            "The radial menu must expose labeled unavailable actions as disabled entries.");
+        Check(!menuRegistry.TryInvoke("Menu fixture", "gameplay", "Toggle") && menuInvocations == 0,
+            "Unavailable menu actions must not execute.");
+        menuAvailable = true;
+        Check(menuRegistry.GetMenuActions("gameplay").Single().IsAvailable
+            && menuRegistry.TryInvoke("Menu fixture", "gameplay", "Toggle")
+            && menuInvocations == 1,
+            "A newly available registered action must become executable through the menu API.");
         Console.WriteLine("Controller action registry checks passed.");
     }
 

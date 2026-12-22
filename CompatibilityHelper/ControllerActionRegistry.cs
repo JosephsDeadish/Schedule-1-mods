@@ -10,6 +10,15 @@ public enum ControllerActionTrigger
     DoubleTap
 }
 
+public readonly record struct ControllerMenuAction(
+    string Owner,
+    string Context,
+    string Action,
+    string Label,
+    string Category,
+    string Glyph,
+    bool IsAvailable);
+
 public sealed class ControllerActionRegistry
 {
     private readonly object sync = new();
@@ -35,7 +44,11 @@ public sealed class ControllerActionRegistry
         Func<bool> isPressed,
         Action invoke,
         ControllerActionTrigger trigger = ControllerActionTrigger.Press,
-        double doubleTapWindowSeconds = 0.3)
+        double doubleTapWindowSeconds = 0.3,
+        string? label = null,
+        string category = "Actions",
+        string glyph = "",
+        Func<bool>? isAvailable = null)
     {
         if (string.IsNullOrWhiteSpace(owner))
             throw new ArgumentException("An owner ID is required.", nameof(owner));
@@ -53,7 +66,10 @@ public sealed class ControllerActionRegistry
             throw new ArgumentOutOfRangeException(nameof(doubleTapWindowSeconds));
 
         var key = new RegistrationKey(owner, context, action);
-        var entry = new Entry(key, isPressed, invoke, trigger, doubleTapWindowSeconds);
+        if (string.IsNullOrWhiteSpace(category))
+            throw new ArgumentException("A category is required.", nameof(category));
+        var entry = new Entry(key, isPressed, invoke, trigger, doubleTapWindowSeconds,
+            label ?? action, category, glyph ?? string.Empty, isAvailable);
         bool added;
         Action<string>? duplicateLogger = null;
         lock (sync)
@@ -123,6 +139,72 @@ public sealed class ControllerActionRegistry
                 .ThenBy(entry => entry.Context, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(entry => entry.Action, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+    }
+
+    public ControllerMenuAction[] GetMenuActions(string context)
+    {
+        if (string.IsNullOrWhiteSpace(context))
+            return Array.Empty<ControllerMenuAction>();
+        Entry[] snapshot;
+        lock (sync)
+            snapshot = entries.Values.Where(entry => entry.Key.Context == context && entry.MenuLabel != null).ToArray();
+
+        return snapshot.Select(entry =>
+        {
+            bool available = !entry.Faulted;
+            if (available && entry.IsAvailable != null)
+            {
+                try { available = entry.IsAvailable(); }
+                catch (Exception ex)
+                {
+                    Fault(entry, ex);
+                    available = false;
+                }
+            }
+            return new ControllerMenuAction(entry.Key.Owner, entry.Key.Context, entry.Key.Action,
+                entry.MenuLabel!, entry.Category, entry.Glyph, available);
+        }).OrderBy(action => action.Category, StringComparer.OrdinalIgnoreCase)
+          .ThenBy(action => action.Label, StringComparer.OrdinalIgnoreCase)
+          .ToArray();
+    }
+
+    public bool TryInvoke(string owner, string context, string action)
+    {
+        Entry? entry;
+        lock (sync)
+        {
+            if (!entries.TryGetValue(new RegistrationKey(owner, context, action), out entry)
+                || entry.Faulted || entry.MenuLabel == null)
+                return false;
+        }
+
+        try
+        {
+            if (entry.IsAvailable != null && !entry.IsAvailable())
+                return false;
+            entry.Invoke();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Fault(entry, ex);
+            return false;
+        }
+    }
+
+    private void Fault(Entry entry, Exception exception)
+    {
+        Action<string>? logger;
+        lock (sync)
+        {
+            entry.Faulted = true;
+            logger = warningLogger;
+        }
+        try
+        {
+            logger?.Invoke($"Controller action {entry.Key.Owner}/{entry.Key.Context}/{entry.Key.Action} stopped after an error ({exception.GetType().Name}: {exception.Message}).");
+        }
+        catch { }
     }
 
     internal void Tick()
@@ -282,13 +364,21 @@ public sealed class ControllerActionRegistry
             Func<bool> isPressed,
             Action invoke,
             ControllerActionTrigger trigger,
-            double doubleTapWindowSeconds)
+            double doubleTapWindowSeconds,
+            string menuLabel,
+            string category,
+            string glyph,
+            Func<bool>? isAvailable)
         {
             Key = key;
             IsPressed = isPressed;
             Invoke = invoke;
             Trigger = trigger;
             DoubleTapWindowSeconds = doubleTapWindowSeconds;
+            MenuLabel = menuLabel;
+            Category = category;
+            Glyph = glyph;
+            IsAvailable = isAvailable;
             InputActivity = $"S1CORE controller input poll: {key.Owner}/{key.Context}/{key.Action}";
             CallbackActivity = $"S1CORE controller callback: {key.Owner}/{key.Context}/{key.Action}";
         }
@@ -298,6 +388,10 @@ public sealed class ControllerActionRegistry
         internal Action Invoke { get; }
         internal ControllerActionTrigger Trigger { get; }
         internal double DoubleTapWindowSeconds { get; }
+        internal string? MenuLabel { get; }
+        internal string Category { get; }
+        internal string Glyph { get; }
+        internal Func<bool>? IsAvailable { get; }
         internal string InputActivity { get; }
         internal string CallbackActivity { get; }
         internal bool HasSampled { get; set; }

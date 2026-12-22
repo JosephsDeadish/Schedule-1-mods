@@ -22,6 +22,7 @@
     <Compile Include="../../CompatibilityHelper/ControllerCompatibility.cs" Link="ControllerCompatibility.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerActionRegistry.cs" Link="ControllerActionRegistry.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerActionRuntime.cs" Link="ControllerActionRuntime.cs" />
+    <Compile Include="../../CompatibilityHelper/ControllerRadialMenu.cs" Link="ControllerRadialMenu.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerUiFocusManager.cs" Link="ControllerUiFocusManager.cs" />
     <Compile Include="../../CompatibilityHelper/ControllerInputContextRouter.cs" Link="ControllerInputContextRouter.cs" />
     <Compile Include="../../CompatibilityHelper/NativeInputRoutingPolicy.cs" Link="NativeInputRoutingPolicy.cs" />

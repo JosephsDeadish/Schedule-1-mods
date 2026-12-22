@@ -53,63 +53,71 @@ internal static class ChassisControllerHazardLights
             if (shoulder == null || result.Accessors.WasPressedThisFrame.GetValue(shoulder) is not true)
                 return;
 
-            Type? gameInputType = GameInputType.Value;
-            if (gameInputType == null
-                || OnFootBodyViewRuntime.ReadMember(gameInputType, null, "IsTyping", isStatic: true) is not false)
-                return;
-
-            Type? playerType = PlayerType.Value;
-            object? player = playerType == null
-                ? null
-                : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", isStatic: true);
-            if (player == null
-                || OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "IsLocalPlayer", false) is not true)
-                return;
-
-            object? networkVehicle = OnFootBodyViewRuntime.ReadMember(
-                player.GetType(), player, "CurrentVehicle", isStatic: false);
-            if (networkVehicle == null)
-                return;
-
-            MethodInfo? setIndicator = SetIndicatorMethod.Value;
-            MethodInfo? indicator = IndicatorMethod.Value;
-            if (setIndicator == null || indicator == null)
-            {
-                WarnOnce("Chassis controller hazard lights skipped because the public indicator API was not recognized.");
-                return;
-            }
-
-            Type vehicleType = setIndicator.GetParameters()[0].ParameterType;
-            object? vehicle = vehicleType.IsInstanceOfType(networkVehicle)
-                ? networkVehicle
-                : GetComponent(networkVehicle, vehicleType);
-            if (vehicle == null)
-                return;
-
-            bool isDriver = OnFootBodyViewRuntime.ReadMember(
-                vehicle.GetType(), vehicle, "LocalPlayerIsDriver", isStatic: false) is true;
-            object? vehicleState = OnFootBodyViewRuntime.ReadMember(
-                vehicle.GetType(), vehicle, "State", isStatic: false);
-            bool acceptsInput = vehicleState == null
-                || OnFootBodyViewRuntime.ReadMember(
-                    vehicleState.GetType(), vehicleState, "IsAcceptingInput", isStatic: false) is true;
-            if (!ChassisControllerHazardPolicy.ShouldToggle(
-                    enabled,
-                    buttonPressedThisFrame: true,
-                    playerIsLocal: true,
-                    vehiclePresent: true,
-                    localPlayerIsDriver: isDriver,
-                    acceptsInput,
-                    isTyping: false))
-                return;
-
-            int side = (int)indicator.Invoke(null, new[] { vehicle })!;
-            setIndicator.Invoke(null, new object[] { vehicle, side == 2 ? 0 : 2 });
+            TryToggle(warningLogger);
         }
         catch (Exception ex)
         {
             WarnOnce($"Chassis controller hazard lights stopped after an API check failed ({ex.GetType().Name}).");
         }
+    }
+
+    internal static bool IsAvailable()
+    {
+        try
+        {
+            Type? playerType = PlayerType.Value;
+            object? player = playerType == null ? null
+                : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", true);
+            object? networkVehicle = player == null ? null
+                : OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "CurrentVehicle", false);
+            if (player == null || networkVehicle == null || GameInputType.Value == null
+                || OnFootBodyViewRuntime.ReadMember(GameInputType.Value, null, "IsTyping", true) is not false
+                || OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "IsLocalPlayer", false) is not true
+                || SetIndicatorMethod.Value == null || IndicatorMethod.Value == null)
+                return false;
+            object? vehicle = ResolveVehicle(networkVehicle);
+            if (vehicle == null)
+                return false;
+            object? state = OnFootBodyViewRuntime.ReadMember(vehicle.GetType(), vehicle, "State", false);
+            return OnFootBodyViewRuntime.ReadMember(vehicle.GetType(), vehicle, "LocalPlayerIsDriver", false) is true
+                && (state == null || OnFootBodyViewRuntime.ReadMember(state.GetType(), state, "IsAcceptingInput", false) is true);
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryToggle(Action<string> warningLogger)
+    {
+        logger = warningLogger;
+        try
+        {
+            if (!IsAvailable())
+                return false;
+            Type? playerType = PlayerType.Value;
+            object? player = playerType == null ? null : OnFootBodyViewRuntime.ReadMember(playerType, null, "Local", true);
+            object? networkVehicle = player == null ? null : OnFootBodyViewRuntime.ReadMember(player.GetType(), player, "CurrentVehicle", false);
+            object? vehicle = networkVehicle == null ? null : ResolveVehicle(networkVehicle);
+            MethodInfo? setIndicator = SetIndicatorMethod.Value;
+            MethodInfo? indicator = IndicatorMethod.Value;
+            if (vehicle == null || setIndicator == null || indicator == null)
+                return false;
+            int side = (int)indicator.Invoke(null, new[] { vehicle })!;
+            setIndicator.Invoke(null, new object[] { vehicle, side == 2 ? 0 : 2 });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            WarnOnce($"Chassis controller hazard lights stopped after an API check failed ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    private static object? ResolveVehicle(object networkVehicle)
+    {
+        MethodInfo? method = SetIndicatorMethod.Value;
+        if (method == null)
+            return null;
+        Type type = method.GetParameters()[0].ParameterType;
+        return type.IsInstanceOfType(networkVehicle) ? networkVehicle : GetComponent(networkVehicle, type);
     }
 
     private static MethodInfo? FindIndicatorMethod(string name, Type returnType, int parameterCount)
