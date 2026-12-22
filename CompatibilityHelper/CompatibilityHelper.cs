@@ -24,6 +24,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private MelonPreferences_Entry<bool> monitorFrameSpikes = null!;
     private MelonPreferences_Entry<bool> profileOnUpdate = null!;
     private MelonPreferences_Entry<bool> profileModCallbacks = null!;
+    private MelonPreferences_Entry<string> profileModCallbackScope = null!;
     private MelonPreferences_Entry<bool> monitorManagedMemory = null!;
     private MelonPreferences_Entry<int> frameSpikeThreshold = null!;
     private MelonPreferences_Entry<bool> monitorSceneInitialization = null!;
@@ -109,7 +110,10 @@ public sealed class CompatibilityHelperMod : MelonMod
         profileOnUpdate = CreatePreference(preferences, legacyPreferences, "ProfileOnUpdate", false,
             "Profile S1CORE OnUpdate", "Measure elapsed time spent in S1CORE's own OnUpdate.");
         profileModCallbacks = CreatePreference(preferences, legacyPreferences, "ProfileModCallbacks", false,
-            "Profile mod callbacks (experimental)", "Opt-in timing of direct MelonLoader OnUpdate, OnLateUpdate, and OnFixedUpdate overrides. Reports include inclusive/exclusive time and current-thread managed allocations.");
+            "Profile mod callbacks (experimental)", "Opt-in timing of direct MelonLoader callbacks and registered Harmony prefix, postfix, and finalizer methods. Reports include inclusive/exclusive time and current-thread managed allocations.");
+        profileModCallbackScope = preferences.CreateEntry("ProfileModCallbackScope", "*",
+            "Profiler mod scope",
+            "Comma-separated exact Melon names, Harmony IDs, or assembly names. Use * for all registered third-party callbacks; empty disables callback instrumentation.");
         monitorManagedMemory = CreatePreference(preferences, legacyPreferences, "MonitorManagedMemory", false,
             "Monitor managed .NET memory", "Capture .NET GC and process memory at enable and performance reports; excludes Unity IL2CPP GC.");
         frameSpikeThreshold = CreatePreference(preferences, legacyPreferences, "FrameSpikeThresholdMs", 100,
@@ -294,7 +298,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             UpdateCore();
             modCallbackProfiler.Update(HarmonyInstance, profileModCallbacks.Value,
-                MelonBase.RegisteredMelons, modCallbackWarningLogger!, modCallbackActivityReporter!);
+                MelonBase.RegisteredMelons, profileModCallbackScope.Value,
+                modCallbackWarningLogger!, modCallbackActivityReporter!);
             PhoneUiInputContext.SyncActionRegistryContext();
             bool controllerConnected = ControllerCompatibility.IsControllerConnected;
             if (lastControllerConnected != controllerConnected)
@@ -1020,6 +1025,7 @@ public sealed class CompatibilityHelperMod : MelonMod
                 performance = new
                 {
                     modCallbackProfilingEnabled = profileModCallbacks.Value,
+                    modCallbackProfilingScope = profileModCallbackScope.Value,
                     callbackTimings,
                     recentStalls = stalls.Select(stall => new
                     {

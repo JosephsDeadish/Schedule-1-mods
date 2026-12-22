@@ -110,9 +110,7 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   S1CORE labels its own known update sections and, when a mod uses
   `ControllerActionRegistry`, the last registered action's owner, context and
   action ID while polling input or invoking its callback. This is only the last
-  known activity, not a sampled stack or proof of root cause. Attribution for
-  arbitrary third-party callbacks, Harmony patches and operations is not
-  implemented.
+  known activity, not a sampled stack or proof of root cause.
 - The same report classifies the most recent 6,000 observed frame intervals
   into minor (16.67–<50 ms), major (50–<100 ms), severe (100–<500 ms), freeze
   (500–<1,000 ms), and critical freeze (1,000 ms or more), and reports P95,
@@ -130,6 +128,23 @@ A MelonLoader mod for the **IL2CPP** version of Schedule I. It provides:
   include scheduling or GC pauses and is not CPU time. Allocations do not
   include native or GPU memory. Neither measurement identifies the cost of
   other mods or attributes frame spikes to a cause.
+- Optional **Profile mod callbacks (experimental)**, off by default, profiles
+  direct MelonLoader `OnUpdate`, `OnLateUpdate`, and `OnFixedUpdate` overrides
+  and registered third-party Harmony prefixes, postfixes, and finalizers.
+  Callback reports include invocation frequency, inclusive/exclusive total,
+  average and longest elapsed time, managed allocations on the callback thread,
+  and Harmony owner evidence matched by loader Harmony ID or assembly. The
+  comma-separated `[S1CORE] ProfileModCallbackScope` preference accepts exact
+  Melon names, Harmony IDs, or assembly simple names; `*` selects all and an
+  empty value selects none. Instrumentation is capped at 256 callback methods
+  and scans at most 4,096 patched targets / 8,192 callback registrations per
+  inventory refresh. Hooks are removed when profiling is disabled. A callback
+  label can overlap a missed heartbeat but is not sampled stack evidence or
+  proof of causation. Profiling arbitrary Harmony callbacks can add overhead
+  and has not been runtime-validated; start with one mod in the scope.
+  Transpilers, IL manipulators, Unity/IL2CPP GC pause timing, asset loads,
+  save/disk calls, NPC request duration, scene enumeration, and camera/reflection
+  workload timings are not instrumented.
 - The performance report also measures the count, failures, cumulative
   duration, and maximum duration of S1CORE's fallback search for active phone
   `ScrollRect`s. This isolates only that occasional discovery call; it does not

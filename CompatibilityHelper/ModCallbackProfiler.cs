@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Collections.Concurrent;
 using HarmonyLib;
 using MelonLoader;
 
@@ -9,6 +10,8 @@ internal sealed class ModCallbackProfiler
 {
     private const int MaximumCallbacks = 256;
     private const int MaximumNesting = 64;
+    private const int MaximumHarmonyTargetsScanned = 4096;
+    private const int MaximumHarmonyCallbacksScanned = 8192;
     private static readonly string[] CallbackNames = { "OnUpdate", "OnLateUpdate", "OnFixedUpdate" };
     private static readonly BindingFlags InstanceMethods =
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -17,6 +20,7 @@ internal sealed class ModCallbackProfiler
     private static readonly MethodInfo FinalizerMethod =
         typeof(ModCallbackProfiler).GetMethod(nameof(Finalizer), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly Dictionary<MethodBase, Dictionary<MelonBase, int>> CallbackIndices = new();
+    private static readonly ConcurrentDictionary<MethodBase, int> HarmonyCallbackIndices = new();
     private static readonly List<CallbackStatistics> Statistics = new();
     private static readonly List<MethodBase> PatchedMethods = new();
     [ThreadStatic] private static CallbackFrame[]? callbackStack;
@@ -24,7 +28,10 @@ internal sealed class ModCallbackProfiler
     private bool enabled;
     private long nextScanAt;
     private long profilingStartedAt;
+    private string? activeScope;
     private bool limitWarningLogged;
+    private bool targetScanLimitWarningLogged;
+    private int mainThreadId;
 
     internal bool Enabled => enabled;
 
@@ -39,22 +46,37 @@ internal sealed class ModCallbackProfiler
         HarmonyLib.Harmony harmony,
         bool shouldEnable,
         IEnumerable<MelonBase> melons,
+        string configuredScope,
         Action<string> warningLogger,
         Action<string> activityReporter)
     {
+        if (enabled && shouldEnable
+            && !string.Equals(activeScope, configuredScope, StringComparison.Ordinal))
+        {
+            Unpatch(harmony, warningLogger);
+            activeScope = configuredScope;
+            profilingStartedAt = Stopwatch.GetTimestamp();
+            nextScanAt = 0;
+        }
+
         if (enabled != shouldEnable)
         {
             enabled = shouldEnable;
             if (!enabled)
             {
                 Unpatch(harmony, warningLogger);
+                activeScope = null;
                 ResetActivity(activityReporter);
                 return;
             }
             nextScanAt = 0;
             profilingStartedAt = Stopwatch.GetTimestamp();
+            activeScope = configuredScope;
+            mainThreadId = Environment.CurrentManagedThreadId;
         }
 
+        if (mainThreadId == 0)
+            mainThreadId = Environment.CurrentManagedThreadId;
         reportActivity = activityReporter;
         if (!enabled)
             return;
@@ -62,7 +84,8 @@ internal sealed class ModCallbackProfiler
         if (Stopwatch.GetTimestamp() < nextScanAt)
             return;
 
-        nextScanAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
+        nextScanAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 15;
+        ProfilerScopeMatcher scope = ProfilerScopeMatcher.Parse(configuredScope);
         MelonBase[] snapshot;
         try { snapshot = melons.ToArray(); }
         catch (Exception ex)
@@ -78,6 +101,9 @@ internal sealed class ModCallbackProfiler
             catch { continue; }
             if (melonType.Assembly == typeof(CompatibilityHelperMod).Assembly)
                 continue;
+            if (!scope.Includes(melon.Info?.Name, melon.MelonTypeName, melon.HarmonyInstance?.Id,
+                    melonType.Assembly.GetName().Name))
+                continue;
 
             foreach (string callbackName in CallbackNames)
             {
@@ -87,6 +113,108 @@ internal sealed class ModCallbackProfiler
                 if (!IsOverride(callback, typeof(MelonBase)))
                     continue;
                 RegisterAndPatch(harmony, melon, callback!, warningLogger);
+            }
+        }
+
+        ScanHarmonyCallbacks(harmony, snapshot, scope, warningLogger);
+    }
+
+    private void ScanHarmonyCallbacks(
+        HarmonyLib.Harmony harmony,
+        MelonBase[] melons,
+        ProfilerScopeMatcher scope,
+        Action<string> warningLogger)
+    {
+        int scannedTargets = 0;
+        int scannedCallbacks = 0;
+        IEnumerable<MethodBase> targets;
+        try { targets = HarmonyLib.Harmony.GetAllPatchedMethods(); }
+        catch (Exception ex)
+        {
+            warningLogger($"Harmony callback inventory could not be refreshed ({ex.GetType().Name}); lifecycle callback profiling remains active.");
+            return;
+        }
+
+        var registeredOwners = melons.Select(melon =>
+        {
+            try
+            {
+                return new HarmonyPatchOwnerAttribution.RegisteredOwner(
+                    melon.Info?.Name,
+                    melon.Info?.Version.ToString(),
+                    melon.HarmonyInstance?.Id,
+                    melon.MelonAssembly?.Assembly ?? melon.GetType().Assembly);
+            }
+            catch
+            {
+                return default;
+            }
+        }).ToArray();
+
+        foreach (MethodBase target in targets)
+        {
+            if (++scannedTargets > MaximumHarmonyTargetsScanned)
+            {
+                if (!targetScanLimitWarningLogged)
+                {
+                    targetScanLimitWarningLogged = true;
+                    warningLogger($"Harmony callback profiling stopped its inventory after {MaximumHarmonyTargetsScanned} patched targets; lifecycle callback profiling remains active.");
+                }
+                break;
+            }
+
+            HarmonyLib.Patches? patches;
+            try { patches = HarmonyLib.Harmony.GetPatchInfo(target); }
+            catch { continue; }
+            if (patches == null)
+                continue;
+
+            foreach (HarmonyLib.Patch patch in patches.Prefixes
+                .Concat(patches.Postfixes)
+                .Concat(patches.Finalizers))
+            {
+                if (++scannedCallbacks > MaximumHarmonyCallbacksScanned)
+                {
+                    if (!targetScanLimitWarningLogged)
+                    {
+                        targetScanLimitWarningLogged = true;
+                        warningLogger($"Harmony callback profiling stopped its inventory after {MaximumHarmonyCallbacksScanned} patch registrations; lifecycle callback profiling remains active.");
+                    }
+                    return;
+                }
+                if (Statistics.Count >= MaximumCallbacks)
+                {
+                    if (!limitWarningLogged)
+                    {
+                        limitWarningLogged = true;
+                        warningLogger($"Mod callback profiler reached its {MaximumCallbacks}-callback limit; additional callbacks are not instrumented.");
+                    }
+                    return;
+                }
+
+                MethodInfo callback;
+                try { callback = patch.PatchMethod; }
+                catch { continue; }
+
+                Assembly? assembly = callback.DeclaringType?.Assembly;
+                if (assembly == null || assembly == typeof(CompatibilityHelperMod).Assembly)
+                    continue;
+
+                string assemblyName;
+                try { assemblyName = assembly.GetName().Name ?? string.Empty; }
+                catch { assemblyName = string.Empty; }
+                bool selected = scope.Includes(patch.owner, assemblyName)
+                    || registeredOwners.Any(owner =>
+                        (string.Equals(owner.HarmonyId, patch.owner, StringComparison.Ordinal)
+                            || ReferenceEquals(owner.Assembly, assembly))
+                        && scope.Includes(owner.Name, owner.Version,
+                            owner.HarmonyId, owner.Assembly?.GetName().Name));
+                if (!selected)
+                    continue;
+
+                string owner = HarmonyPatchOwnerAttribution.Format(patch.owner ?? "(unknown Harmony owner)",
+                    assembly, registeredOwners);
+                RegisterHarmonyCallbackAndPatch(harmony, callback, owner, warningLogger);
             }
         }
     }
@@ -124,7 +252,8 @@ internal sealed class ModCallbackProfiler
             double inclusiveMs = inclusive * 1000d / Stopwatch.Frequency;
             double exclusiveMs = exclusive * 1000d / Stopwatch.Frequency;
             double callsPerSecond = durationSeconds > 0 ? count / durationSeconds : 0;
-            lines.Add($"{entry.Label}: {count} calls ({callsPerSecond:F2}/s); inclusive total/avg/max {inclusiveMs:F2}/{AverageMs(inclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxInclusiveTicks)):F2} ms; exclusive total/avg/max {exclusiveMs:F2}/{AverageMs(exclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxExclusiveTicks)):F2} ms; managed allocations inclusive total/avg/max {inclusiveAllocated}/{Average(inclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxInclusiveAllocatedBytes)} bytes; exclusive total/avg/max {exclusiveAllocated}/{Average(exclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxExclusiveAllocatedBytes)} bytes.");
+            string owners = entry.Owners.Length == 0 ? string.Empty : $" owners: {string.Join(", ", entry.Owners)};";
+            lines.Add($"{entry.Label}{owners} {count} calls ({callsPerSecond:F2}/s); inclusive total/avg/max {inclusiveMs:F2}/{AverageMs(inclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxInclusiveTicks)):F2} ms; exclusive total/avg/max {exclusiveMs:F2}/{AverageMs(exclusive, count):F4}/{TicksToMs(Interlocked.Read(ref entry.MaxExclusiveTicks)):F2} ms; managed allocations inclusive total/avg/max {inclusiveAllocated}/{Average(inclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxInclusiveAllocatedBytes)} bytes; exclusive total/avg/max {exclusiveAllocated}/{Average(exclusiveAllocated, count):F1}/{Interlocked.Read(ref entry.MaxExclusiveAllocatedBytes)} bytes.");
         }
         return lines.ToArray();
     }
@@ -201,14 +330,68 @@ internal sealed class ModCallbackProfiler
         }
     }
 
+    private void RegisterHarmonyCallbackAndPatch(
+        HarmonyLib.Harmony harmony,
+        MethodInfo callback,
+        string owner,
+        Action<string> warningLogger)
+    {
+        if (HarmonyCallbackIndices.TryGetValue(callback, out int existingIndex))
+        {
+            Statistics[existingIndex].AddOwner(owner);
+            return;
+        }
+
+        lock (CallbackIndices)
+        {
+            if (HarmonyCallbackIndices.TryGetValue(callback, out existingIndex))
+            {
+                Statistics[existingIndex].AddOwner(owner);
+                return;
+            }
+            if (Statistics.Count >= MaximumCallbacks)
+            {
+                if (!limitWarningLogged)
+                {
+                    limitWarningLogged = true;
+                    warningLogger($"Mod callback profiler reached its {MaximumCallbacks}-callback limit; additional callbacks are not instrumented.");
+                }
+                return;
+            }
+
+            string label = $"Harmony callback: {callback.DeclaringType?.FullName}.{callback.Name}";
+            var entry = new CallbackStatistics(label);
+            entry.AddOwner(owner);
+            int index = Statistics.Count;
+            Statistics.Add(entry);
+            try
+            {
+                harmony.Patch(callback,
+                    prefix: new HarmonyMethod(PrefixMethod),
+                    finalizer: new HarmonyMethod(FinalizerMethod));
+                PatchedMethods.Add(callback);
+                HarmonyCallbackIndices.TryAdd(callback, index);
+            }
+            catch (Exception ex)
+            {
+                Statistics.RemoveAt(Statistics.Count - 1);
+                warningLogger($"Callback profiler could not instrument {label} ({ex.GetType().Name}); the callback remains unchanged.");
+            }
+        }
+    }
+
     private static void Prefix(object __instance, MethodBase __originalMethod, out CallbackInvocation __state)
     {
         __state = default;
         try
         {
-            if (__instance is not MelonBase melon
-                || !CallbackIndices.TryGetValue(__originalMethod, out Dictionary<MelonBase, int>? instances)
-                || !instances.TryGetValue(melon, out int index))
+            int index;
+            if (__instance is MelonBase melon
+                && CallbackIndices.TryGetValue(__originalMethod, out Dictionary<MelonBase, int>? instances)
+                && instances.TryGetValue(melon, out index))
+            {
+            }
+            else if (!HarmonyCallbackIndices.TryGetValue(__originalMethod, out index))
                 return;
 
             CallbackFrame[] stack = callbackStack ?? (callbackStack = new CallbackFrame[MaximumNesting]);
@@ -222,7 +405,8 @@ internal sealed class ModCallbackProfiler
             callbackDepth = depth + 1;
             __state = new CallbackInvocation(index, depth, startedAt, allocatedAt);
             ModCallbackProfiler? profiler = Volatile.Read(ref activeProfiler);
-            profiler?.ReportActivity(Statistics[index].Activity);
+            if (profiler != null && Environment.CurrentManagedThreadId == profiler.mainThreadId)
+                profiler.ReportActivity(Statistics[index].Activity);
         }
         catch
         {
@@ -259,7 +443,7 @@ internal sealed class ModCallbackProfiler
                 stack[__state.Depth - 1].ChildAllocatedBytes += allocatedBytes;
             }
             var profiler = Volatile.Read(ref activeProfiler);
-            if (profiler != null)
+            if (profiler != null && Environment.CurrentManagedThreadId == profiler.mainThreadId)
                 profiler.ReportActivity(__state.Depth > 0
                     ? Statistics[stack[__state.Depth - 1].StatisticsIndex].Activity
                     : "outside mod callback");
@@ -317,9 +501,11 @@ internal sealed class ModCallbackProfiler
         }
         PatchedMethods.Clear();
         CallbackIndices.Clear();
+        HarmonyCallbackIndices.Clear();
         lock (Statistics)
             Statistics.Clear();
         limitWarningLogged = false;
+        targetScanLimitWarningLogged = false;
     }
 
     private void ResetActivity(Action<string> activityReporter)
@@ -342,6 +528,20 @@ internal sealed class ModCallbackProfiler
         }
         internal string Label { get; }
         internal string Activity { get; }
+        private readonly HashSet<string> owners = new(StringComparer.Ordinal);
+        internal void AddOwner(string owner)
+        {
+            lock (owners)
+                owners.Add(owner);
+        }
+        internal string[] Owners
+        {
+            get
+            {
+                lock (owners)
+                    return owners.OrderBy(owner => owner, StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+        }
         internal long InvocationCount;
         internal long TotalInclusiveTicks;
         internal long TotalExclusiveTicks;

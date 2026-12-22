@@ -426,6 +426,7 @@ ControllerInputConflictPolicyTests.Run();
 SimpleCallControllerTests.Run();
 CompatibilityFrameworkInventoryTests.Run();
 HarmonyPatchOwnerAttributionTests.Run();
+ProfilerScopeMatcherTests.Run();
 OnUpdateProfilerTests.Run();
 MainThreadStallWatchdogTests.Run();
 OnFootBodyViewChecks.Run();

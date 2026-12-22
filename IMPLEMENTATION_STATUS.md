@@ -11,6 +11,12 @@ below.
   references; `MelonLoaderDir` and `GameDir` are configurable.
 - [x] **CI dependency path:** workflow downloads the official MelonLoader 0.7.3
   archive and verifies its pinned SHA-256 before building.
+- [x] **Recurrence analysis:** MelonLoader assemblies are intentionally not
+  committed, so a plain `dotnet build` without `MelonLoaderDir` or `GameDir`
+  cannot resolve the required references. CI and cloud sessions now use the
+  same pinned-download build script. The available shallow Git history starts
+  at a grafted commit and does not include `f393b68`, so earlier recurrence
+  events cannot be compared to identify any additional historical cause.
 - [x] **No game binaries required or committed:** the mod resolves game,
   Unity, and IL2CPP APIs through runtime reflection; no proprietary
   `Assembly-CSharp.dll` or generated game assembly is in CI or source control.
@@ -199,23 +205,29 @@ dotnet run --project tests/S1Core.Diagnostics.Tests/S1Core.Diagnostics.Tests.csp
 - [x] **Implemented, opt-in and runtime-unverified:** an OnUpdate-managed
   profiler discovers direct overrides of MelonLoader 0.7.3 `OnUpdate`,
   `OnLateUpdate`, and `OnFixedUpdate`, then instruments those callbacks with
-  reversible Harmony prefix/finalizer hooks. Reports identify mod name/version,
+  reversible Harmony prefix/finalizer hooks. It also inventories up to 4,096
+  Harmony targets and 8,192 prefix/postfix/finalizer registrations per refresh,
+  and instruments selected third-party patch methods with reversible hooks.
+  Profiling can be scoped by comma-separated exact mod name, Harmony ID, or
+  assembly simple name; the callback and patch-method caps remain 256 total.
+  Reports identify mod name/version,
   assembly/type/method, calls per second, inclusive/exclusive total/average/max
   elapsed time, and inclusive/exclusive current-thread managed allocation
   totals/averages/maxima. The collector is bounded to 256 callback instances
   and 64 nested callback frames;
-  hooks are removed when profiling is disabled. Active callback identity is
-  reported to the independent stall watchdog for correlation. Shared base
+  hooks are removed when profiling is disabled. Harmony owners are attributed
+  only by a matching loader Harmony ID or registered patch assembly. Active
+  callback identity is reported to the independent stall watchdog for
+  correlation on the thread that owns the Unity update heartbeat. Shared base
   overrides are attributed by the actual Melon instance.
-- [ ] **Runtime-unverified:** this profiler instruments loader lifecycle
-  callbacks, not arbitrary Harmony patch methods. Validate hook installation,
-  per-mod identity and profiler overhead in Schedule I before using timings as
-  optimization evidence.
-- [ ] **Not implemented:** timing of arbitrary Harmony patch callbacks,
-  Unity/IL2CPP GC pause timing, synchronous asset loads, disk/save operations,
-  NPC request-level duration, scene enumeration, camera/reflection workloads,
-  or a root cause for recurring 1–3 second stalls. No gameplay operation is
-  throttled based on static signatures.
+- [ ] **Runtime-unverified:** Harmony callback hooks, their owner attribution,
+  and per-mod scope behavior have not been tested in Schedule I. Validate hook
+  installation, callback identity, frame-time overhead, and exception safety
+  before using these timings as optimization evidence.
+- [ ] **Not implemented:** Unity/IL2CPP GC pause timing, synchronous asset
+  loads, disk/save operations, NPC request-level duration, scene enumeration,
+  camera/reflection workloads, or a root cause for recurring 1–3 second stalls.
+  No gameplay operation is throttled based on static signatures.
 - [ ] **No verified optimization or measured improvement:** no benchmark
   comparison of frame-time percentiles, longest stall, allocations, or
   >100/500/1000 ms frame counts has been captured.
