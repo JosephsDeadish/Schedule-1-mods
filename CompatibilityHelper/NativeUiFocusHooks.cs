@@ -118,7 +118,7 @@ internal static class NativeUiFocusHooks
         if (scopes.Count > 32)
         {
             for (int i = scopes.Count - 1; i >= 0; i--)
-                scopes[i].FocusScope.Dispose();
+                DisposePanelScope(scopes[i]);
             scopes.Clear();
             scopes.Add(new PanelScope(panel, PushPanelFocus(screen, panel)));
             WarnOnce("Native UI focus history was reset after 32 panel transitions.");
