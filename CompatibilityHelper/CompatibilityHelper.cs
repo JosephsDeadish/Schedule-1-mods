@@ -191,24 +191,6 @@ public sealed class CompatibilityHelperMod : MelonMod
             {
                 OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
             }
-
-            private void ScheduleExpansionMapMarkerMaintenance()
-            {
-                if (workScheduler == null || !ExpansionMapMarkers.HasLandmarks)
-                    return;
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (now < nextMapMarkerMaintenanceAt)
-                    return;
-                if (workScheduler.Submit("gameplay-maintenance", "expansion-map-markers", currentScene,
-                    ScheduledWorkPriority.Normal, TimeSpan.FromSeconds(3), TickExpansionMapMarkers()))
-                    nextMapMarkerMaintenanceAt = now + 2 * System.Diagnostics.Stopwatch.Frequency;
-            }
-
-            private static System.Collections.Generic.IEnumerator<object?> TickExpansionMapMarkers()
-            {
-                ExpansionMapMarkers.Tick();
-                yield break;
-            }
             catch (Exception ex)
             {
                 ReportSettingsUnavailable(ex);
@@ -216,6 +198,24 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
         else
             LoggerInstance.Msg($"Emergency safe mode is active: optional behavior and patches are disabled. Edit S1CORE.{PreferenceMigration.SafeModeIdentifier} in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
+    }
+
+    private void ScheduleExpansionMapMarkerMaintenance()
+    {
+        if (workScheduler == null || !ExpansionMapMarkers.HasLandmarks)
+            return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (now < nextMapMarkerMaintenanceAt)
+            return;
+        if (workScheduler.Submit("gameplay-maintenance", "expansion-map-markers", currentScene,
+            ScheduledWorkPriority.Normal, TimeSpan.FromSeconds(3), TickExpansionMapMarkers()))
+            nextMapMarkerMaintenanceAt = now + 2 * System.Diagnostics.Stopwatch.Frequency;
+    }
+
+    private static System.Collections.Generic.IEnumerator<object?> TickExpansionMapMarkers()
+    {
+        ExpansionMapMarkers.Tick();
+        yield break;
     }
 
     private void InitializeOptionalRuntime()
