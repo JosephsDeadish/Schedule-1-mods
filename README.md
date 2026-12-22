@@ -606,7 +606,9 @@ validated in-game. While the body view is active, S1CORE now also hides only
 enabled renderers beneath the local avatar's current `CurrentEquippable`;
 colliders, the separate first-person viewmodel, and networking state are left
 untouched. Renderer states are restored conditionally on equipment changes,
-disable, scene load, or shutdown. This may remove a duplicate held-item model,
+disable, scene load, or shutdown. Held-item renderer changes enter only after
+the on-foot body view has acquired ownership; third-person and other/unsafe
+camera states do not enter this held-item path. This may remove a duplicate held-item model,
 but has not been validated with all equipment or clothing. It does not hide
 duplicate avatar arms, filter attacks against the local avatar, or repair
 game/mod interaction raycasts; those still require game-specific runtime

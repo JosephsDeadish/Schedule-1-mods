@@ -104,6 +104,22 @@ Check(targetFrameRate == 120, "Disabling and re-enabling the cap must allow it t
 cap.Update(false, 120);
 Check(targetFrameRate == 90, "Restoring the reacquired cap must preserve the prior external value.");
 
+int readOnlyFrameRate = 60;
+int frameRateReads = 0;
+var readOnlyCap = new FrameRateCapController(() =>
+{
+    frameRateReads++;
+    return readOnlyFrameRate;
+}, value => { readOnlyFrameRate = value; });
+readOnlyCap.Update(true, 120);
+Check(frameRateReads == 1,
+    "First acquisition must reuse its external-value read and need not reread after a successful write.");
+frameRateReads = 0;
+readOnlyCap.Update(true, 120);
+Check(frameRateReads == 1,
+    "Applied frame-rate updates must perform one external-value read per frame.");
+readOnlyCap.Update(false, 120);
+
 int failureFrameRate = 60;
 bool failCapWrite = true;
 var failingCap = new FrameRateCapController(() => failureFrameRate, value =>

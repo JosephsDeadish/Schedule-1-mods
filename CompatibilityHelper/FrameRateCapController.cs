@@ -27,7 +27,8 @@ internal sealed class FrameRateCapController
             return;
         }
 
-        if (isApplied && getFrameRate() != appliedFrameRate)
+        int currentFrameRate = getFrameRate();
+        if (isApplied && currentFrameRate != appliedFrameRate)
         {
             isApplied = false;
             yielded = true;
@@ -42,12 +43,12 @@ internal sealed class FrameRateCapController
 
         if (!isApplied)
         {
-            previousFrameRate = getFrameRate();
+            previousFrameRate = currentFrameRate;
             isApplied = true;
         }
 
         appliedFrameRate = targetFrameRate;
-        if (getFrameRate() != appliedFrameRate)
+        if (currentFrameRate != appliedFrameRate)
             setFrameRate(appliedFrameRate);
     }
 

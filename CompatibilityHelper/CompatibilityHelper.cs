@@ -478,8 +478,8 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             try
             {
-                localHeldItemVisibility?.Tick(true);
                 onFootBodyView?.Tick(true);
+                localHeldItemVisibility?.Tick(true, onFootBodyView?.IsApplied == true);
             }
             catch (Exception ex)
             {

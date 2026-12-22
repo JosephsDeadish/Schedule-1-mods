@@ -4,6 +4,7 @@ internal static class OnFootBodyViewChecks
 {
     internal static void Run()
     {
+        LocalHeldItemVisibilityGate();
         GatesFailClosed();
         DefaultOffDoesNothing();
         GateTransitionsRestore();
@@ -18,6 +19,16 @@ internal static class OnFootBodyViewChecks
         FacialRendererStateRestores();
         SceneResetRestores();
         Console.WriteLine("On-foot body view checks passed.");
+    }
+
+    private static void LocalHeldItemVisibilityGate()
+    {
+        Require(!LocalHeldItemVisibilityPolicy.ShouldBeActive(true, false),
+            "Held-item renderers must not change until the on-foot body view owns state.");
+        Require(!LocalHeldItemVisibilityPolicy.ShouldBeActive(false, true),
+            "Held-item renderers must restore when the feature is disabled.");
+        Require(LocalHeldItemVisibilityPolicy.ShouldBeActive(true, true),
+            "Held-item ownership should be active only alongside an acquired on-foot body view.");
     }
 
     private static void GatesFailClosed()

@@ -4,6 +4,12 @@ using System.Reflection;
 
 namespace CompatibilityHelper;
 
+internal static class LocalHeldItemVisibilityPolicy
+{
+    internal static bool ShouldBeActive(bool featureEnabled, bool bodyViewApplied)
+        => featureEnabled && bodyViewApplied;
+}
+
 internal sealed class ConditionalRendererVisibility
 {
     private readonly List<OwnedRendererState> renderers = new();
@@ -80,9 +86,9 @@ internal sealed class LocalHeldItemVisibility
 
     internal LocalHeldItemVisibility(Action<string> warningLogger) => this.warningLogger = warningLogger;
 
-    internal void Tick(bool enabled)
+    internal void Tick(bool enabled, bool bodyViewApplied)
     {
-        if (!enabled || failed)
+        if (!LocalHeldItemVisibilityPolicy.ShouldBeActive(enabled, bodyViewApplied) || failed)
         {
             Restore();
             return;
