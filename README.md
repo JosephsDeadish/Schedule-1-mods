@@ -80,15 +80,29 @@ four toggles. Test only one at a time:
 
 1. Close the game and set `EmergencySafeMode = true`.
 2. Start the game once, exit, then set `EmergencySafeMode = false`.
-3. Set exactly one of `RecoveryNativeGameInput`, `RecoveryNativeUiInput`,
-   `RecoveryPhoneNavigation`, or `RecoveryFirstPersonRendering` to `true`.
+3. Set exactly one recovery feature toggle to `true` (input, phone, rendering,
+   or one controller adapter).
 4. Restart the game and verify only that feature's behavior.
 5. Exit, set that feature back to `false`, and return `EmergencySafeMode = true`
    before testing another feature.
 
 The legacy `StabilitySafeMode` key and legacy feature names are intentionally
-ignored. The four recovery toggles are the only opt-in keys for repaired
-experimental behavior.
+ignored. All recovery-prefixed feature toggles are the only opt-in keys for
+repaired experimental behavior.
+
+The shared controller action registry is now ticked by S1CORE's main-thread
+update. Actions run only in their registered active context. Opt-in executable
+adapters currently provided are `RecoveryChassisHornController`,
+`RecoveryChassisHazardLightsController`, and `RecoverySimpleCallController`.
+Their default Gamepad controls are respectively `buttonNorth`, `buttonWest`,
+and `buttonSouth`, configurable with `RecoveryChassisHornButton`,
+`RecoveryChassisHazardLightsButton`, and `RecoverySimpleCallButton`. The
+Chassis adapters validate the public API at runtime and target the exported
+Chassis 1.15.2 API; other versions remain unverified. SimpleCall is signature-
+validated when present, but its version is not established by the bundled API
+export. These additions never synthesize keyboard input or suppress the game's
+native controls. These three adapter toggles are also forced off when emergency
+safe mode is entered.
 
 | `[S1CORE]` key | Default | Effect when safe mode is off |
 |---|---:|---|
@@ -97,6 +111,9 @@ experimental behavior.
 | `RecoveryNativeUiInput` | `false` | Native UIScreen/UI focus ownership repair with teardown cleanup. |
 | `RecoveryPhoneNavigation` | `false` | Native UIPanel-based phone navigation and dynamic app selection repair. |
 | `RecoveryFirstPersonRendering` | `false` | Owned held-item/body-view renderer visibility repair. |
+| `RecoveryChassisHornController` | `false` | Chassis horn action, gated to gameplay and valid local-driver state. |
+| `RecoveryChassisHazardLightsController` | `false` | Chassis hazard indicator action, gated to gameplay and valid local-driver state. |
+| `RecoverySimpleCallController` | `false` | SimpleCall dealer-call action when its public API is present and validated. |
 | `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
 | `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |
 | `RecoveryDisableVSyncForFrameRateCap` | `false` | Temporarily disables VSync only while the cap is applied. |

@@ -468,6 +468,7 @@ ControllerPhoneScrollerAssemblyTests.Run();
 FirstPersonCameraOffsetTests.Run();
 ControllerCompatibilityTests.Run();
 ControllerActionRegistryTests.Run();
+ControllerActionRuntimeTests.Run();
 FirstPersonSelfImpactGuardTests.Run();
 FirstPersonRendererDiagnosticTests.Run();
 ChassisControllerHornTests.Run();

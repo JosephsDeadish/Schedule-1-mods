@@ -18,11 +18,22 @@ public sealed class CompatibilityHelperMod : MelonMod
     private const string ModName = "S1CORE";
     private const string PreferenceCategoryName = "S1CORE";
     private const string LegacyPreferenceCategoryName = "CompatibilityHelper";
+    private static readonly AssemblyAwareCache<Type> RuntimeGameInputType =
+        new(() => AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("Il2CppScheduleOne.GameInput", false)
+                ?? assembly.GetType("ScheduleOne.GameInput", false))
+            .FirstOrDefault(type => type != null));
     private MelonPreferences_Entry<bool> stabilitySafeMode = null!;
     private MelonPreferences_Entry<bool> nativeGameInput = null!;
     private MelonPreferences_Entry<bool> nativeUiInput = null!;
     private MelonPreferences_Entry<bool> phoneNavigation = null!;
     private MelonPreferences_Entry<bool> firstPersonRendering = null!;
+    private MelonPreferences_Entry<bool> chassisHornEnabled = null!;
+    private MelonPreferences_Entry<bool> chassisHazardLightsEnabled = null!;
+    private MelonPreferences_Entry<bool> simpleCallEnabled = null!;
+    private MelonPreferences_Entry<string> chassisHornButton = null!;
+    private MelonPreferences_Entry<string> chassisHazardLightsButton = null!;
+    private MelonPreferences_Entry<string> simpleCallButton = null!;
     private RecoveryModeGate? recoveryMode;
     private MelonPreferences_Entry<bool> capEnabled = null!;
     private MelonPreferences_Entry<int> frameRate = null!;
@@ -64,6 +75,7 @@ public sealed class CompatibilityHelperMod : MelonMod
     private long reportedDroppedStallRecords;
     private readonly List<PendingScene> pendingScenes = new();
     private ControllerPhoneScroller? phoneScroller;
+    private readonly ControllerActionRuntime controllerActionRuntime = new();
     private Action<string>? modCallbackWarningLogger;
     private Action<string>? modCallbackActivityReporter;
     private OnFootBodyViewController? onFootBodyView;
@@ -91,6 +103,18 @@ public sealed class CompatibilityHelperMod : MelonMod
             "Experimental phone navigation repair", "Uses native UIPanel selection and navigation APIs.");
         firstPersonRendering = CreatePreference(preferences, legacyPreferences, "FirstPersonRendering", false,
             "Experimental first-person rendering repair", "Repairs owned held-item and body-renderer visibility only.");
+        chassisHornEnabled = CreatePreference(preferences, legacyPreferences, "ChassisHornController", false,
+            "Chassis controller horn", "Adds a gamepad horn action while driving as the local vehicle driver.");
+        chassisHazardLightsEnabled = CreatePreference(preferences, legacyPreferences, "ChassisHazardLightsController", false,
+            "Chassis controller hazard lights", "Adds a gamepad action to toggle the Chassis hazard indicators.");
+        simpleCallEnabled = CreatePreference(preferences, legacyPreferences, "SimpleCallController", false,
+            "SimpleCall controller action", "Adds a gamepad action for the verified SimpleCall dealer-call API when available.");
+        chassisHornButton = preferences.CreateEntry("RecoveryChassisHornButton", "buttonNorth",
+            "Chassis horn Gamepad control", "Input System Gamepad control property name.");
+        chassisHazardLightsButton = preferences.CreateEntry("RecoveryChassisHazardLightsButton", "buttonWest",
+            "Chassis hazards Gamepad control", "Input System Gamepad control property name.");
+        simpleCallButton = preferences.CreateEntry("RecoverySimpleCallButton", "buttonSouth",
+            "SimpleCall Gamepad control", "Input System Gamepad control property name.");
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
             "Enable FPS cap", "Request the configured frame rate while enabled; may conflict with other frame-rate mods.");
         frameRate = CreatePreference(preferences, legacyPreferences, "FrameRateCap", 60,
@@ -218,6 +242,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         SettingsMenuIntegration.Toggle(ModName, "Experimental native UI input repair", nativeUiInput);
         SettingsMenuIntegration.Toggle(ModName, "Experimental phone navigation repair", phoneNavigation);
         SettingsMenuIntegration.Toggle(ModName, "Experimental first-person rendering repair", firstPersonRendering);
+        SettingsMenuIntegration.Toggle(ModName, "Chassis controller horn", chassisHornEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "Chassis controller hazard lights", chassisHazardLightsEnabled);
+        SettingsMenuIntegration.Toggle(ModName, "SimpleCall controller action", simpleCallEnabled);
         SettingsMenuIntegration.Toggle(ModName, "Enable FPS cap", capEnabled);
         SettingsMenuIntegration.Slider(ModName, "FPS cap", frameRate, 30, 240);
         SettingsMenuIntegration.Toggle(ModName, "Disable VSync while FPS cap is enabled", disableVSyncForCap);
@@ -341,6 +368,11 @@ public sealed class CompatibilityHelperMod : MelonMod
                 localHeldItemVisibility?.Restore();
                 onFootBodyView?.Reset();
                 firstPersonRendering.Value = false;
+                chassisHornEnabled.Value = false;
+                chassisHazardLightsEnabled.Value = false;
+                simpleCallEnabled.Value = false;
+                ControllerActionRegistry.Shared.SetActiveContext(null);
+                ControllerActionRegistry.Shared.ResetInputState();
             }
         }
         else
@@ -352,6 +384,19 @@ public sealed class CompatibilityHelperMod : MelonMod
         float deltaTime = controllerPhoneScrolling.Value || monitorFrameSpikes.Value
             ? GetFrameTimeSafely()
             : 0f;
+        controllerActionRuntime.Tick();
+        if ((chassisHornEnabled.Value || chassisHazardLightsEnabled.Value || simpleCallEnabled.Value)
+            && string.Equals(ControllerInputContextRouter.Shared.ActiveContext,
+                "gameplay", StringComparison.OrdinalIgnoreCase)
+            && !IsGameInputTyping())
+        {
+            ChassisControllerHorn.Tick(chassisHornEnabled.Value, chassisHornButton.Value,
+                inputConsumedByConflictingAction: false, message => LoggerInstance.Warning(message));
+            ChassisControllerHazardLights.Tick(chassisHazardLightsEnabled.Value,
+                chassisHazardLightsButton.Value, message => LoggerInstance.Warning(message));
+            SimpleCallController.Tick(simpleCallEnabled.Value, simpleCallButton.Value,
+                message => LoggerInstance.Warning(message));
+        }
         mainThreadStallWatchdog?.SetActivity("S1CORE controller phone scrolling");
         try
         {
@@ -360,6 +405,7 @@ public sealed class CompatibilityHelperMod : MelonMod
                 controllerPhoneDpadRepeatDelay.Value,
                 controllerPhoneDpadRepeatInterval.Value);
         }
+
         catch (Exception ex)
         {
             if (!controllerWarningLogged)
@@ -457,6 +503,20 @@ public sealed class CompatibilityHelperMod : MelonMod
         }
     }
 
+    private static bool IsGameInputTyping()
+    {
+        try
+        {
+            Type? gameInput = RuntimeGameInputType.Value;
+            return gameInput == null
+                || OnFootBodyViewRuntime.ReadMember(gameInput, null, "IsTyping", isStatic: true) is not false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     private void UpdateMainThreadStallWatchdog()
     {
         if (!detectMainThreadStalls.Value)
@@ -538,6 +598,9 @@ public sealed class CompatibilityHelperMod : MelonMod
         nativeUiInput.Value = false;
         phoneNavigation.Value = false;
         firstPersonRendering.Value = false;
+        chassisHornEnabled.Value = false;
+        chassisHazardLightsEnabled.Value = false;
+        simpleCallEnabled.Value = false;
         void Cleanup(string operation, Action action)
         {
             try { action(); }
