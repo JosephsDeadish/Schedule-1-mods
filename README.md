@@ -62,7 +62,7 @@ yet verified in game**. The older feature descriptions below describe the
 pre-recovery implementation; this section supersedes them.
 
 With the game closed, edit `MelonLoader/UserData/MelonPreferences.cfg` in a text
-editor. In its `[S1CORE]` section, `StabilitySafeMode = true` (the default)
+editor. In its `[S1CORE]` section, `EmergencySafeMode = true` (the default)
 prevents optional S1CORE updates and Harmony patch installation. Set it to
 `false` and restart only if you explicitly want to test the limited options
 below. Changing it back to `true` during a session stops optional updates and
@@ -77,7 +77,7 @@ configurations; existing numeric values may be retained.
 
 | `[S1CORE]` key | Default | Effect when safe mode is off |
 |---|---:|---|
-| `StabilitySafeMode` | `true` | Master recovery gate; restarting is required to exit safe mode. |
+| `EmergencySafeMode` | `true` | Master recovery gate; restarting is required to exit safe mode. Existing `StabilitySafeMode` values are ignored. |
 | `RecoveryEnableFrameRateCap` | `false` | Requests `FrameRateCap`. |
 | `FrameRateCap` | `60` | FPS cap target, clamped to 30–240. |
 | `RecoveryDisableVSyncForFrameRateCap` | `false` | Temporarily disables VSync only while the cap is applied. |

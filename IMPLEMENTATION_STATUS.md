@@ -6,7 +6,7 @@ This section supersedes historical implementation claims below. The recovery
 build has **not** been tested in Schedule I; normal gameplay, phone navigation,
 rendering and performance are not claimed fixed.
 
-- **Default-on master safe mode:** `StabilitySafeMode` prevents optional update
+- **Default-on master safe mode:** `EmergencySafeMode` prevents optional update
   work and installs no S1CORE runtime Harmony hooks. New `Recovery`-prefixed
   booleans default off and do not inherit old settings. Entering safe mode
   while running stops further optional updates, removes S1CORE-owned Harmony

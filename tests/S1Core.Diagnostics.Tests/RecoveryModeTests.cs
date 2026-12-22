@@ -20,6 +20,9 @@ internal static class RecoveryModeTests
             == "RecoveryControllerPhoneScrolling", "Recovery settings must not reuse old opt-in keys.");
         Check(PreferenceMigration.RecoveryBooleanIdentifier("ProfileModCallbacks")
             != "ProfileModCallbacks", "Old profiler settings must not silently activate recovery features.");
+        Check(PreferenceMigration.SafeModeIdentifier == "EmergencySafeMode"
+            && PreferenceMigration.SafeModeIdentifier != "StabilitySafeMode",
+            "The pre-recovery safe-mode preference must not silently opt out of the emergency gate.");
 
         bool first = true;
         bool second = true;

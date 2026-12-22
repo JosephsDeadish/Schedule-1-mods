@@ -73,17 +73,10 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnInitializeMelon()
     {
-        harmonyScan = new CooperativeWorkExecutor(32, TimeSpan.FromMilliseconds(2),
-            ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
-        controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
-            ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
-        ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
-        ControllerActionRegistry.Shared.SetActivityReporter(
-            activity => mainThreadStallWatchdog?.SetActivity(activity));
         var legacyPreferences = MelonPreferences.CreateCategory(
             LegacyPreferenceCategoryName, "Compatibility Helper (legacy)", true, false);
         var preferences = MelonPreferences.CreateCategory(PreferenceCategoryName, ModName);
-        stabilitySafeMode = preferences.CreateEntry("StabilitySafeMode", true,
+        stabilitySafeMode = preferences.CreateEntry(PreferenceMigration.SafeModeIdentifier, true,
             "Stability safe mode", "Disables optional S1CORE behavior. Restart after turning it off.");
         recoveryMode = new RecoveryModeGate(stabilitySafeMode.Value);
         capEnabled = CreatePreference(preferences, legacyPreferences, "EnableFrameRateCap", false,
@@ -115,6 +108,32 @@ public sealed class CompatibilityHelperMod : MelonMod
         mainThreadStallThresholdMs = CreatePreference(preferences, legacyPreferences, "MainThreadStallThresholdMs", 500,
             "Main-thread stall threshold (ms)", "Minimum delay without an S1CORE Update heartbeat before the watchdog records a stall.");
         runtimeInitialized = true;
+
+        if (recoveryMode.IsActive)
+        {
+            InitializeOptionalRuntime();
+            try
+            {
+                OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
+            }
+            catch (Exception ex)
+            {
+                ReportSettingsUnavailable(ex);
+            }
+        }
+        else
+            LoggerInstance.Msg($"Stability safe mode is active: optional behavior and patches are disabled. Edit S1CORE.{PreferenceMigration.SafeModeIdentifier} in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
+    }
+
+    private void InitializeOptionalRuntime()
+    {
+        harmonyScan = new CooperativeWorkExecutor(32, TimeSpan.FromMilliseconds(2),
+            ex => LoggerInstance.Warning($"Harmony scan incomplete: {ex.GetType().Name}: {ex.Message}"));
+        controllerPatternScan = new CooperativeWorkExecutor(24, TimeSpan.FromMilliseconds(2),
+            ex => LoggerInstance.Warning($"Controller input inventory incomplete: {ex.GetType().Name}: {ex.Message}"));
+        ControllerActionRegistry.Shared.SetWarningLogger(message => LoggerInstance.Warning(message));
+        ControllerActionRegistry.Shared.SetActivityReporter(
+            activity => mainThreadStallWatchdog?.SetActivity(activity));
         modCallbackWarningLogger = message => LoggerInstance.Warning(message);
         modCallbackActivityReporter = activity => mainThreadStallWatchdog?.SetActivity(activity);
         phoneScroller = new ControllerPhoneScroller(message => LoggerInstance.Warning(message));
@@ -160,20 +179,6 @@ public sealed class CompatibilityHelperMod : MelonMod
         {
             LoggerInstance.Warning($"Unity frame timing unavailable: {ex.Message}");
         }
-
-        if (recoveryMode.IsActive)
-        {
-            try
-            {
-                OptionalFeature.TryRun(RegisterSettingsMenu, ReportSettingsUnavailable);
-            }
-            catch (Exception ex)
-            {
-                ReportSettingsUnavailable(ex);
-            }
-        }
-        else
-            LoggerInstance.Msg("Stability safe mode is active: optional behavior and patches are disabled. Edit S1CORE.StabilitySafeMode in MelonLoader/UserData/MelonPreferences.cfg and restart to opt in.");
     }
 
     private static MelonPreferences_Entry<T> CreatePreference<T>(
@@ -485,10 +490,13 @@ public sealed class CompatibilityHelperMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        runtimeInitialized = false;
+        if (recoveryMode?.IsActive != true)
+            return;
+
         modCallbackProfiler.Shutdown(HarmonyInstance,
             modCallbackWarningLogger ?? (_ => { }),
             modCallbackActivityReporter ?? (_ => { }));
-        runtimeInitialized = false;
         ControllerUiFocusManager.Shared.Reset();
         harmonyScan?.Cancel();
         harmonyScan = null;
