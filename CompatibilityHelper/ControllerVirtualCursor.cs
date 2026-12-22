@@ -119,26 +119,13 @@ internal sealed class ControllerVirtualCursor
 
     internal void Deactivate()
     {
-        try { gameObject?.GetType().GetMethod("SetActive", Instance, null, new[] { typeof(bool) }, null)
-                ?.Invoke(gameObject, new object[] { false }); }
-        catch { }
+        SetActive(false);
     }
 
     internal void Shutdown()
     {
-        object? target = gameObject;
-        if (target == null)
-            return;
-        try
-        {
-            target.GetType().GetMethod("SetActive", Instance, null, new[] { typeof(bool) }, null)
-                ?.Invoke(target, new object[] { false });
-            Type? unityObject = UnityObjectType.Value;
-            MethodInfo? destroy = unityObject?.GetMethod("Destroy", Static, null,
-                new[] { unityObject }, null);
-            destroy?.Invoke(null, new[] { target });
-        }
-        catch { }
+        SetActive(false);
+        DestroyGameObject(gameObject);
         foreach (object action in actions)
         {
             try { action.GetType().GetMethod("Dispose", Instance)?.Invoke(action, null); }
@@ -154,37 +141,74 @@ internal sealed class ControllerVirtualCursor
 
     private void Create(float speed, float deadzone)
     {
-        Type gameObjectType = GameObjectType.Value ?? throw new TypeLoadException("UnityEngine.GameObject unavailable.");
-        Type virtualMouseType = VirtualMouseType.Value ?? throw new TypeLoadException("VirtualMouseInput unavailable.");
-        gameObject = Activator.CreateInstance(gameObjectType, "S1CORE Controller Virtual Cursor")
-            ?? throw new InvalidOperationException("Could not create the virtual cursor GameObject.");
-        SetActive(false);
-        MethodInfo addComponent = gameObjectType.GetMethod("AddComponent", Instance, null, new[] { typeof(Type) }, null)
-            ?? throw new MissingMethodException(gameObjectType.FullName, "AddComponent(Type)");
-        virtualMouse = addComponent.Invoke(gameObject, new object[] { virtualMouseType })
-            ?? throw new InvalidOperationException("Could not add VirtualMouseInput.");
-        object stick = CreateInputAction("S1CORE cursor stick", "Value", "<Gamepad>/rightStick",
-            $"stickDeadzone(min={Math.Clamp(deadzone, 0.1f, 0.9f):0.00},max=1)");
-        object left = CreateInputAction("S1CORE cursor primary click", "Button", "<Gamepad>/buttonSouth", null);
-        object right = CreateInputAction("S1CORE cursor secondary click", "Button", "<Gamepad>/buttonEast", null);
-        object scroll = CreateInputAction("S1CORE cursor scroll", "Value", "<Gamepad>/dpad", null);
-        object back = CreateInputAction("S1CORE cursor cancel", "Button", "<Gamepad>/rightStickPress", null);
-        actions = new[] { stick, left, right, scroll, back };
-        SetInputAction(virtualMouse, "stickAction", stick);
-        SetInputAction(virtualMouse, "leftButtonAction", left);
-        SetInputAction(virtualMouse, "rightButtonAction", right);
-        SetInputAction(virtualMouse, "scrollWheelAction", scroll);
-        SetInputAction(virtualMouse, "backButtonAction", back);
-        cursorSpeed = virtualMouseType.GetProperty("cursorSpeed", Instance);
-        virtualMouseDevice = virtualMouseType.GetProperty("virtualMouse", Instance);
-        cursorSpeed?.SetValue(virtualMouse, Math.Clamp(speed, 100f, 2000f));
-        PropertyInfo? cursorMode = virtualMouseType.GetProperty("cursorMode", Instance);
-        if (cursorMode != null)
+        var createdActions = new List<object>();
+        try
         {
-            object software = Enum.Parse(cursorMode.PropertyType, "SoftwareCursor", true);
-            cursorMode.SetValue(virtualMouse, software);
+            Type gameObjectType = GameObjectType.Value ?? throw new TypeLoadException("UnityEngine.GameObject unavailable.");
+            Type virtualMouseType = VirtualMouseType.Value ?? throw new TypeLoadException("VirtualMouseInput unavailable.");
+            gameObject = Activator.CreateInstance(gameObjectType, "S1CORE Controller Virtual Cursor")
+                ?? throw new InvalidOperationException("Could not create the virtual cursor GameObject.");
+            SetActive(false);
+            MethodInfo addComponent = gameObjectType.GetMethod("AddComponent", Instance, null, new[] { typeof(Type) }, null)
+                ?? throw new MissingMethodException(gameObjectType.FullName, "AddComponent(Type)");
+            virtualMouse = addComponent.Invoke(gameObject, new object[] { virtualMouseType })
+                ?? throw new InvalidOperationException("Could not add VirtualMouseInput.");
+            object stick = CreateInputAction("S1CORE cursor stick", "Value", "<Gamepad>/rightStick",
+                $"stickDeadzone(min={Math.Clamp(deadzone, 0.1f, 0.9f):0.00},max=1)");
+            createdActions.Add(stick);
+            object left = CreateInputAction("S1CORE cursor primary click", "Button", "<Gamepad>/buttonSouth", null);
+            createdActions.Add(left);
+            object right = CreateInputAction("S1CORE cursor secondary click", "Button", "<Gamepad>/buttonEast", null);
+            createdActions.Add(right);
+            object scroll = CreateInputAction("S1CORE cursor scroll", "Value", "<Gamepad>/dpad", null);
+            createdActions.Add(scroll);
+            object back = CreateInputAction("S1CORE cursor cancel", "Button", "<Gamepad>/rightStickPress", null);
+            createdActions.Add(back);
+            actions = createdActions.ToArray();
+            SetInputAction(virtualMouse, "stickAction", stick);
+            SetInputAction(virtualMouse, "leftButtonAction", left);
+            SetInputAction(virtualMouse, "rightButtonAction", right);
+            SetInputAction(virtualMouse, "scrollWheelAction", scroll);
+            SetInputAction(virtualMouse, "backButtonAction", back);
+            cursorSpeed = virtualMouseType.GetProperty("cursorSpeed", Instance);
+            virtualMouseDevice = virtualMouseType.GetProperty("virtualMouse", Instance);
+            cursorSpeed?.SetValue(virtualMouse, Math.Clamp(speed, 100f, 2000f));
+            PropertyInfo? cursorMode = virtualMouseType.GetProperty("cursorMode", Instance);
+            if (cursorMode != null)
+            {
+                object software = Enum.Parse(cursorMode.PropertyType, "SoftwareCursor", true);
+                cursorMode.SetValue(virtualMouse, software);
+            }
+            SetActive(true);
         }
-        SetActive(true);
+        catch
+        {
+            foreach (object action in createdActions)
+            {
+                try { action.GetType().GetMethod("Dispose", Instance)?.Invoke(action, null); }
+                catch { }
+            }
+            DestroyGameObject(gameObject);
+            gameObject = virtualMouse = null;
+            actions = Array.Empty<object>();
+            cursorSpeed = virtualMouseDevice = null;
+            active = false;
+            throw;
+        }
+    }
+
+    private static void DestroyGameObject(object? target)
+    {
+        if (target == null)
+            return;
+        try
+        {
+            Type? unityObject = UnityObjectType.Value;
+            MethodInfo? destroy = unityObject?.GetMethod("Destroy", Static, null,
+                new[] { unityObject }, null);
+            destroy?.Invoke(null, new[] { target });
+        }
+        catch { }
     }
 
     private static object CreateInputAction(string name, string kind, string binding, string? processors)
